@@ -384,6 +384,7 @@
     return column + (b.row + 1);
   }
   function catalog() {
+    var showEmpty = cfg.hideEmptyTitles === false;
     var items = [
       { id: 'start', type: 'start', layer: 'center', label: 'Стартовый титр', group: 'common' },
       { id: 'geo', type: 'geo', layer: 'bottom', label: 'Геотитр', group: 'common' },
@@ -396,12 +397,11 @@
     activeSheets().forEach(function (s) {
       var p = DATA[s.key].parsed;
       if (!p) return;
-      // пустые таблицы (нет ни одного пилота) в пульт не попадают
-      if (p.quali && p.quali.items.length) {
+      if (p.quali && (showEmpty || p.quali.items.length)) {
         items.push({ id: 'q:' + s.key, type: 'table', layer: 'center', sheet: s.key, kind: 'quali', label: 'Общая таблица', group: s.key,
           count: p.quali.items.length });
       }
-      var blocks = p.blocks.filter(function (b) { return pilotsIn(b); });
+      var blocks = showEmpty ? p.blocks : p.blocks.filter(pilotsIn);
       blocks.forEach(function (b) {
         var label = b.binding ? b.label : CG.cap(b.label.toLowerCase()).replace(/группа/g, 'Группа').replace(/итог/, 'Итог');
         if (blocks.some(function (other) { return other !== b && other.label === b.label; })) label += ' (' + headerCell(b) + ')';
@@ -726,7 +726,10 @@
       if (collapsed) { html += '</div>'; return; }
       if (g.k === 'lowers' && !its.length) html += '<div class="hint">Добавьте подписи в редакторе</div>';
       if (g.k === 'race' && !its.length) html += '<div class="hint">Загрузка данных гонки…</div>';
-      if (g.sheet && !its.length) html += '<div class="hint">' + (DATA[g.k].parsed ? 'Пока нет заполненных таблиц' : 'загрузка…') + '</div>';
+      if (g.sheet && !its.length) {
+        var emptyHint = cfg.hideEmptyTitles === false ? 'Нет распознанных таблиц' : 'Пока нет заполненных таблиц';
+        html += '<div class="hint">' + (DATA[g.k].parsed ? emptyHint : 'загрузка…') + '</div>';
+      }
       its.forEach(function (it) {
         var air = isOnAir(it.id);
         html += '<div class="item' + (store.selected === it.id ? ' sel' : '') + (air ? ' air' : '') + '" data-id="' + esc(it.id) + '">' +
@@ -1270,6 +1273,7 @@
   $('#btnDirector').onclick = function () { setDirectorEnabled(!store.director.enabled); };
   $('#btnSettings').onclick = function () {
     $('#sSheetId').value = cfg.sheetId;
+    $('#sHideEmptyTitles').checked = cfg.hideEmptyTitles !== false;
     $('#sRaceApiUrl').value = cfg.raceApiUrl || CG.DEFAULT_CONFIG.raceApiUrl;
     $('#sRacePollMs').value = cfg.racePollMs || 1000;
     $('#sDirectorEnabled').checked = !!store.director.enabled;
@@ -1304,6 +1308,7 @@
     var previousLayouts = cfg.titleRanges;
     cfg.titleRanges = draftTitleRanges;
     cfg.sheetId = sheetId;
+    cfg.hideEmptyTitles = $('#sHideEmptyTitles').checked;
     cfg.raceApiUrl = raceApiUrl;
     cfg.racePollMs = Math.max(500, Math.min(10000, +$('#sRacePollMs').value || 1000));
     store.director.enabled = $('#sDirectorEnabled').checked;

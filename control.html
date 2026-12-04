@@ -8,7 +8,7 @@
 <script src="js/auth.js?v=20261119a"></script>
 <script>CGAuth.guard();</script>
 <link rel="stylesheet" href="css/fonts.css?v=20261117a">
-<link rel="stylesheet" href="css/control.css?v=20261204c">
+<link rel="stylesheet" href="css/control.css?v=20261204d">
 </head>
 <body>
 <header class="top">
@@ -66,6 +66,7 @@
     <label>ID Google-таблицы<input id="sSheetId" spellcheck="false"></label>
     <h3>Листы в пульте</h3>
     <p class="hint">Отметьте листы, которые нужны в эфире. Название класса, зачёт и категория берутся из самого листа.</p>
+    <label class="chk"><input type="checkbox" id="sHideEmptyTitles" checked> Скрывать пустые титры</label>
     <div id="sGids"></div>
     <h3>Диапазоны титров</h3>
     <p class="hint">Выберите лист и укажите диапазон вместе с шапкой. Пульт распознаёт столбцы по заголовкам «ФИО», «Пилот» и другим полям таблицы.</p>
@@ -114,8 +115,8 @@
   </div>
 </div>
 
-<script src="js/core.js?v=20261204c"></script>
-<script src="js/race.js?v=20261204c"></script>
-<script src="js/control.js?v=20261204c"></script>
+<script src="js/core.js?v=20261204d"></script>
+<script src="js/race.js?v=20261204d"></script>
+<script src="js/control.js?v=20261204d"></script>
 </body>
 </html>

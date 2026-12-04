@@ -21,6 +21,7 @@
     racePollMs: 1000,          // частота опроса live API
     pollActive: 3,             // сек — опрос листа, который в эфире / в редакторе
     pollAll: 30,               // сек — фоновый опрос остальных листов
+    hideEmptyTitles: true,
     eventTitle: 'Кубок России 2026',
     sheetsVersion: 4,
     sheets: null              // заполняется из SHEET_CATALOG
@@ -611,7 +612,7 @@
   };
 
   return {
-    VERSION: '20261204c',   // меняется при каждом выпуске (и в ?v= в html) — графика сама перезагрузится, если пульт новее
+    VERSION: '20261204d',   // меняется при каждом выпуске (и в ?v= в html) — графика сама перезагрузится, если пульт новее
     DEFAULT_CONFIG: DEFAULT_CONFIG, SHEET_CATALOG: SHEET_CATALOG, sheetFromName: sheetFromName,
     defaultTitleLayout: defaultTitleLayout, titleRange: titleRange, titleKey: titleKey,
     sheetCsvUrl: sheetCsvUrl,
