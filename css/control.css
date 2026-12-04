@@ -123,6 +123,12 @@ code{background:#0c1630;padding:1px 5px;border-radius:4px}
 .sheetlist .sh{display:flex;gap:6px;align-items:center}
 .sheetlist .sh .chk{flex:1}
 .sheetlist .sh input[data-gid]{width:120px;font-size:12px;padding:4px 6px}
+.title-range{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1.15fr) auto;gap:8px;align-items:end;margin:8px 0}
+.title-range label{margin:0;min-width:0}
+.title-range input,.title-range select{min-width:0;font-size:12px}
+.title-range .btn{height:34px}
+.title-range-errors{color:#ffb1b8;white-space:pre-line}
+@media (max-width:560px){.title-range{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .top .logout{font-size:12px}
 .tact label.btn{display:inline-flex;flex-direction:row;align-items:center;color:var(--ink);font-size:14px;text-transform:none;letter-spacing:.02em;font-weight:700}
 .tact label.btn[hidden]{display:none}

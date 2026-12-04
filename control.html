@@ -8,7 +8,7 @@
 <script src="js/auth.js?v=20261119a"></script>
 <script>CGAuth.guard();</script>
 <link rel="stylesheet" href="css/fonts.css?v=20261117a">
-<link rel="stylesheet" href="css/control.css?v=20261204b">
+<link rel="stylesheet" href="css/control.css?v=20261204c">
 </head>
 <body>
 <header class="top">
@@ -67,6 +67,14 @@
     <h3>Листы в пульте</h3>
     <p class="hint">Отметьте листы, которые нужны в эфире. Название класса, зачёт и категория берутся из самого листа.</p>
     <div id="sGids"></div>
+    <h3>Диапазоны титров</h3>
+    <p class="hint">Выберите лист и укажите диапазон вместе с шапкой. Пульт распознаёт столбцы по заголовкам «ФИО», «Пилот» и другим полям таблицы.</p>
+    <label>Лист<select id="sTitleSheet"></select></label>
+    <label class="chk"><input type="checkbox" id="sTitleAuto"> Автоматически находить остальные этапы на листе</label>
+    <div id="sTitleRanges"></div>
+    <p class="hint title-range-errors" id="sTitleErrors" role="status" hidden></p>
+    <datalist id="sTitleNames"></datalist>
+    <div class="row"><button class="btn sm" type="button" id="sTitleAdd">+ Привязка титра</button><button class="btn sm" type="button" id="sTitleDefault">Вернуть стандартные</button></div>
     <div class="grid2">
       <label>Опрос «горячего» листа, сек<input id="sPollA" type="number" min="1" max="60"></label>
       <label>Опрос остальных листов, сек<input id="sPollB" type="number" min="5" max="600"></label>
@@ -106,8 +114,8 @@
   </div>
 </div>
 
-<script src="js/core.js?v=20261204b"></script>
-<script src="js/race.js?v=20261204b"></script>
-<script src="js/control.js?v=20261204b"></script>
+<script src="js/core.js?v=20261204c"></script>
+<script src="js/race.js?v=20261204c"></script>
+<script src="js/control.js?v=20261204c"></script>
 </body>
 </html>

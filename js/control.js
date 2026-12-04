@@ -67,6 +67,13 @@
   function save() { clearTimeout(saveTimer); saveTimer = setTimeout(function () { try { localStorage.setItem(LS_KEY, JSON.stringify(store)); } catch (e) {} }, 250); }
   if (migrateBook || updatedStart || oldSheetsVersion !== CG.DEFAULT_CONFIG.sheetsVersion) save();
   var cfg = store.config;
+  if (!cfg.titleRanges || Array.isArray(cfg.titleRanges) || typeof cfg.titleRanges !== 'object') cfg.titleRanges = {};
+  Object.keys(cfg.titleRanges).forEach(function (key) {
+    var layout = cfg.titleRanges[key];
+    if (!layout || !Array.isArray(layout.bindings) || !layout.bindings.every(function (b) { return b && typeof b.id === 'string'; })) {
+      delete cfg.titleRanges[key];
+    }
+  });
   if (!cfg.fbUrl) cfg.fbUrl = CG.DEFAULT_CONFIG.fbUrl || '';
   // на GitHub Pages сервера нет — по умолчанию облачный режим
   if (!cfg.transport) cfg.transport = /github\.io$/.test(location.hostname) ? 'firebase' : 'auto';
@@ -94,10 +101,14 @@
   function resetSheet(s) { DATA[s.key] = { parsed: null, at: 0, err: null, hash: '', busy: false, last: 0 }; }
   cfg.sheets.forEach(resetSheet);
   function sheetByKey(k) { return cfg.sheets.filter(function (s) { return s.key === k; })[0]; }
+  function titleLayoutKey(book, gid) { return book + ':' + gid; }
+  function titleLayout(book, gid, layouts) { return layouts[titleLayoutKey(book, gid)] || CG.defaultTitleLayout(book, gid); }
   function sheetSource(s) {
     if (!s || s.on === false || !CG.sheetCsvUrl(cfg, s) || cfg.source === 'raceApi') return '';
     if (cfg.source === 'file' && OFFLINE.fileName && offlineCsv(s) == null) return '';
-    return cfg.source === 'google' ? 'google:' + cfg.sheetId + ':' + s.gid : cfg.source + ':' + s.key;
+    if (cfg.source !== 'google') return cfg.source + ':' + s.key;
+    var key = titleLayoutKey(cfg.sheetId, s.gid), custom = cfg.titleRanges[key];
+    return 'google:' + key + (custom ? ':' + hashStr(JSON.stringify(custom)) : '');
   }
 
   /* ---------- live API гонки: один JSON-снимок со всеми четырьмя пилотами ---------- */
@@ -299,6 +310,7 @@
     if (d.busy) return Promise.resolve();
     d.busy = true; d.last = Date.now();
     var sheetId = cfg.sheetId, gid = s.gid, source = cfg.source;
+    var layout = source === 'google' ? titleLayout(sheetId, gid, cfg.titleRanges) : null;
     var url = CG.sheetCsvUrl(cfg, s);
     if (!url) { d.busy = false; return Promise.resolve(); }
     var p = cfg.source === 'file'
@@ -314,7 +326,7 @@
       var hsh = hashStr(txt);
       var changed = hsh !== d.hash;
       if (changed) {
-        d.parsed = CG.parseSheet(CG.parseCSV(txt), s, source === 'google' ? sheetId : null);
+        d.parsed = CG.parseSheet(CG.parseCSV(txt), s, source === 'google' ? sheetId : null, layout);
         d.hash = hsh;
       }
       d.err = null; d.at = Date.now();
@@ -391,7 +403,7 @@
       }
       var blocks = p.blocks.filter(function (b) { return pilotsIn(b); });
       blocks.forEach(function (b) {
-        var label = CG.cap(b.label.toLowerCase()).replace(/группа/g, 'Группа').replace(/итог/, 'Итог');
+        var label = b.binding ? b.label : CG.cap(b.label.toLowerCase()).replace(/группа/g, 'Группа').replace(/итог/, 'Итог');
         if (blocks.some(function (other) { return other !== b && other.label === b.label; })) label += ' (' + headerCell(b) + ')';
         items.push({ id: 'b:' + s.key + ':' + b.id, type: 'table', layer: 'center', sheet: s.key, kind: 'block', blockId: b.id,
           label: label, group: s.key, count: pilotsIn(b) });
@@ -430,6 +442,7 @@
     if (!s || !p) return null;
     var known = p.known, team = p.mode === 'team';
     if (item.kind === 'quali') {
+      if (p.quali) team = p.quali.team;
       var has = (p.quali && p.quali.has) || {};
       var cols = [{ key: 'idx', label: '№', role: 'idx' }];
       if (has.rating != null) cols.push({ key: 'rating', label: 'Рейтинг региона', role: 'rating' });
@@ -453,6 +466,7 @@
     }
     var b = p.blocks.filter(function (x) { return x.id === item.blockId; })[0];
     if (!b) return null;
+    if (b.binding) team = b.team;
     var defHidden = {};
     var bcols = b.columns.map(function (c) {
       var label = c.role === 'pilot' ? (team ? 'Пилоты' : 'Пилот') : CG.cap(c.label);
@@ -531,7 +545,8 @@
       return { id: r.id, cells: cells, hl: r.hl || 0 };
     });
     return {
-      title: t.title != null && t.title !== '' ? t.title : (item.kind === 'race' ? raw.title : (item.kind === 'quali' ? 'Общая таблица' : CG.cap(raw.title.toLowerCase()).replace(/группа/g, 'группа'))),
+      title: t.title != null && t.title !== '' ? t.title : (item.kind === 'race' || (raw.block && raw.block.binding) ?
+        raw.title : CG.cap(raw.title.toLowerCase())),
       subtitle: t.subtitle != null && t.subtitle !== '' ? t.subtitle : (s ? sheetSubtitle(s) : (raw.subtitle || '')),
       team: raw.team, columns: cols, rows: pageRows, page: page, pages: pages,
       pos: { h: t.posH || 'c', v: t.posV || 'c', scale: +t.scale || 100 }
@@ -661,7 +676,10 @@
     activeSheets().forEach(function (s) {
       var d = DATA[s.key];
       if (d.err) errs.push(s.name + ': ' + d.err);
-      if (d.parsed) loaded++;
+      if (d.parsed) {
+        loaded++;
+        d.parsed.bindingErrors.forEach(function (message) { errs.push(s.name + ': ' + message); });
+      }
       newest = Math.max(newest, d.at);
     });
     var p = $('#pData');
@@ -676,8 +694,9 @@
     $('#pDemo').hidden = cfg.source !== 'demo';
     $$('.grp h4 .st').forEach(function (el) {
       var d = DATA[el.dataset.k]; if (!d) return;
-      el.textContent = d.err ? '⚠ ошибка' : (d.at ? new Date(d.at).toLocaleTimeString('ru-RU') : '…');
-      el.title = d.err || '';
+      var error = d.err || (d.parsed && d.parsed.bindingErrors.join('\n'));
+      el.textContent = error ? '⚠ ошибка' : (d.at ? new Date(d.at).toLocaleTimeString('ru-RU') : '…');
+      el.title = error || '';
     });
   }
   function syncStatus(mode, ok) {
@@ -1156,6 +1175,98 @@
   };
 
   var modal = $('#settings');
+  var draftTitleRanges;
+  var lastTitleSheet = '330KZM';
+  var titlePresets = ['Общая таблица', 'Квалификация', 'Квалификация · Группа 1', 'Квалификация · Группа 2',
+    'Квалификация · Группа 3', 'Квалификация · Группа 4', 'Групповой этап', 'Полуфинал', 'Финал'];
+  function settingsBookId() {
+    var value = $('#sSheetId').value.trim(), m = /\/d\/([\w-]+)/.exec(value);
+    return m ? m[1] : value;
+  }
+  function titleSettings(mutating) {
+    var i = Number($('#sTitleSheet').value), sheet = cfg.sheets[i];
+    var book = settingsBookId(), gid = $('[data-gid="' + i + '"]').value.replace(/\D/g, '');
+    var key = titleLayoutKey(book, gid);
+    var layout = titleLayout(book, gid, draftTitleRanges);
+    if (mutating && !draftTitleRanges[key]) draftTitleRanges[key] = layout;
+    return { key: key, layout: layout, sheet: sheet, enabled: $('[data-on="' + i + '"]').checked,
+      current: book === cfg.sheetId && gid === String(sheet.gid) };
+  }
+  function renderTitleSettings() {
+    var current = titleSettings(), layout = current.layout;
+    var parsed = current.current && cfg.source === 'google' && DATA[current.sheet.key].parsed;
+    var names = titlePresets.concat(parsed ? parsed.blocks.map(function (b) { return b.binding ? b.label : CG.cap(b.label.toLowerCase()); }) : []);
+    $('#sTitleNames').innerHTML = names.filter(function (name, i) {
+      return names.findIndex(function (other) { return CG.titleKey(other) === CG.titleKey(name); }) === i;
+    }).map(function (name) { return '<option value="' + esc(name) + '"></option>'; }).join('');
+    $('#sTitleAuto').checked = layout.auto !== false;
+    var hint = !current.enabled ? 'Включите этот лист в списке выше, чтобы его титры появились в пульте.' :
+      (parsed ? parsed.bindingErrors.join('\n') : '');
+    $('#sTitleErrors').hidden = !hint;
+    $('#sTitleErrors').textContent = hint;
+    $('#sTitleRanges').innerHTML = layout.bindings.map(function (b, i) {
+      var formats = [['auto', 'Авто по зачёту'], ['single', 'Одна строка'], ['pair', 'Две строки']];
+      return '<div class="title-range" data-title-row="' + i + '">' +
+        '<label>Титр<input data-title-field="title" list="sTitleNames" value="' + esc(b.title) + '" placeholder="Название титра"></label>' +
+        '<label>Диапазон<input data-title-field="range" value="' + esc(b.range) + '" placeholder="L11:S27" spellcheck="false"></label>' +
+        '<label>Строк на участника или команду<select data-title-field="rows">' + formats.map(function (f) {
+          return '<option value="' + f[0] + '"' + ((b.rows || 'auto') === f[0] ? ' selected' : '') + '>' + f[1] + '</option>';
+        }).join('') + '</select></label>' +
+        '<button type="button" class="btn sm" data-title-remove aria-label="Удалить привязку">✕</button></div>';
+    }).join('');
+  }
+  $('#sTitleSheet').onchange = function () { lastTitleSheet = titleSettings().sheet.key; renderTitleSettings(); };
+  $('#sSheetId').addEventListener('change', renderTitleSettings);
+  $('#sGids').addEventListener('change', renderTitleSettings);
+  $('#sTitleAuto').onchange = function () { titleSettings(true).layout.auto = this.checked; };
+  $('#sTitleAdd').onclick = function () {
+    var bindings = titleSettings(true).layout.bindings;
+    bindings.push({ id: 'range-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8), title: '', range: '' });
+    renderTitleSettings();
+    $('[data-title-row="' + (bindings.length - 1) + '"] input').focus();
+  };
+  $('#sTitleDefault').onclick = function () { delete draftTitleRanges[titleSettings().key]; renderTitleSettings(); };
+  $('#sTitleRanges').addEventListener('input', function (e) {
+    if (!e.target.dataset.titleField) return;
+    var row = e.target.closest('[data-title-row]');
+    titleSettings(true).layout.bindings[+row.dataset.titleRow][e.target.dataset.titleField] = e.target.value;
+  });
+  $('#sTitleRanges').addEventListener('click', function (e) {
+    if (!e.target.hasAttribute('data-title-remove')) return;
+    titleSettings(true).layout.bindings.splice(+e.target.closest('[data-title-row]').dataset.titleRow, 1);
+    renderTitleSettings();
+  });
+  function validateTitleSettings() {
+    var failure;
+    Object.keys(draftTitleRanges).some(function (key) {
+      var names = [];
+      return draftTitleRanges[key].bindings.some(function (b) {
+        var title = CG.norm(b.title), range = CG.titleRange(b.range), name = CG.titleKey(title);
+        if (!title) failure = 'Введите название титра.';
+        else if (!range) failure = 'Проверьте диапазон титра «' + title + '». Пример: L11:S27.';
+        else if (names.indexOf(name) >= 0) failure = 'Для «' + title + '» укажите один диапазон на листе.';
+        if (failure) return true;
+        names.push(name); b.title = title; b.range = range.notation;
+        return false;
+      });
+    });
+    return failure;
+  }
+  function clearMappedEdits(s, before, after) {
+    function byTitle(layout) {
+      var entries = {};
+      layout.bindings.forEach(function (b) {
+        var key = CG.titleKey(b.title) === 'общая таблица' ? 'q:' + s.key : 'b:' + s.key + ':' + b.id;
+        entries[key] = b.range + ':' + (b.rows || 'auto');
+      });
+      return entries;
+    }
+    var old = byTitle(before), next = byTitle(after);
+    Object.keys(Object.assign({}, old, next)).forEach(function (key) {
+      var preset = store.tables[key];
+      if (preset && old[key] !== next[key]) { preset.ovr = {}; preset.hiddenRows = {}; preset.hiddenCols = null; }
+    });
+  }
   $('#btnDirector').onclick = function () { setDirectorEnabled(!store.director.enabled); };
   $('#btnSettings').onclick = function () {
     $('#sSheetId').value = cfg.sheetId;
@@ -1170,18 +1281,28 @@
       return '<div class="sh"><label class="chk"><input type="checkbox" data-on="' + i + '"' + (s.on !== false ? ' checked' : '') + '>' + esc(s.name) + '</label>' +
         '<input data-gid="' + i + '" value="' + esc(s.gid) + '" title="gid листа"></div>';
     }).join('') + '</div>';
+    draftTitleRanges = clone(cfg.titleRanges);
+    $('#sTitleSheet').innerHTML = cfg.sheets.map(function (s, i) {
+      return '<option value="' + i + '">' + esc(s.name) + '</option>';
+    }).join('');
+    var titleSheet = cfg.sheets.findIndex(function (s) { return s.key === lastTitleSheet; });
+    $('#sTitleSheet').value = Math.max(0, titleSheet);
+    renderTitleSettings();
     modal.hidden = false;
   };
   $('#sCancel').onclick = function () { modal.hidden = true; };
   $('#sSave').onclick = function () {
-    var m = /\/d\/([\w-]+)/.exec($('#sSheetId').value); // можно вставить всю ссылку
-    var sheetId = m ? m[1] : $('#sSheetId').value.trim();
+    var sheetId = settingsBookId();
     var raceApiUrl = $('#sRaceApiUrl').value.trim() || CG.DEFAULT_CONFIG.raceApiUrl;
     var fbUrl = CG.normFbUrl($('#sFbUrl').value);
     if (!/^[\w-]+$/.test(sheetId)) { toast('Укажите корректный ID Google-таблицы', true); return; }
     if (!/^https?:\/\//i.test(raceApiUrl)) { toast('Укажите корректный URL API', true); return; }
     if ($('#sTransport').value === 'firebase' && !fbUrl) { toast('Укажите адрес Firebase', true); return; }
+    var titleError = validateTitleSettings();
+    if (titleError) { toast(titleError, true); return; }
     var workbookChanged = cfg.sheetId !== sheetId;
+    var previousLayouts = cfg.titleRanges;
+    cfg.titleRanges = draftTitleRanges;
     cfg.sheetId = sheetId;
     cfg.raceApiUrl = raceApiUrl;
     cfg.racePollMs = Math.max(500, Math.min(10000, +$('#sRacePollMs').value || 1000));
@@ -1191,6 +1312,7 @@
     cfg.pollAll = Math.max(5, +$('#sPollB').value || 30);
     $$('[data-gid]').forEach(function (inp) {
       var sheet = cfg.sheets[+inp.dataset.gid], gid = inp.value.replace(/\D/g, '');
+      var key = titleLayoutKey(sheetId, gid);
       if (workbookChanged || sheet.gid !== gid) {
         resetSheet(sheet);
         if (cfg.source === 'google') {
@@ -1199,6 +1321,9 @@
             if (id.indexOf('b:' + sheet.key + ':') === 0) delete store.tables[id];
           });
         }
+      } else if (cfg.source === 'google' && JSON.stringify(previousLayouts[key]) !== JSON.stringify(cfg.titleRanges[key])) {
+        resetSheet(sheet);
+        clearMappedEdits(sheet, titleLayout(sheetId, gid, previousLayouts), titleLayout(sheetId, gid, cfg.titleRanges));
       }
       sheet.gid = gid;
     });
