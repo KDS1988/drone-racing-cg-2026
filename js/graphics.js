@@ -60,12 +60,11 @@
   // заранее грузим все начертания, которые используются в титрах, — иначе первая таблица меряется запасным шрифтом
   var fontsReady = (document.fonts && document.fonts.load) ? Promise.all(
     ['500', '600', '700', '800'].map(function (w) { return document.fonts.load(w + ' 20px Montserrat', 'АБВ abc 0123|'); })
-      .concat(['400', '700', '900'].map(function (w) { return document.fonts.load(w + ' 20px Unbounded', 'АБВ abc 012'); }))
+      .concat(document.fonts.load('900 20px Bounded', 'КУБОК РОССИИ 2026'))
   ).then(function () { return document.fonts.ready; }, function () {}) : Promise.resolve();
 
-  var GEO_SVG = '<svg viewBox="0 0 24 24" fill="none"><path d="M12 22s7-6.1 7-12a7 7 0 1 0-14 0c0 5.9 7 12 7 12z" fill="#fff"/><circle cx="12" cy="10" r="2.8" fill="#1d6fe0"/></svg>';
-  var CUP_MARK = '<div class="race-mark"><img src="assets/logo.png?v=chr26" alt="Гонки дронов"></div>';
-  var CUP_LOGO = '<div class="cup-logo">' + CUP_MARK + '<span>Кубок России 2026</span></div>';
+  var GEO_SVG = '<svg viewBox="0 0 24 24" fill="none"><path d="M12 22s7-6.1 7-12a7 7 0 1 0-14 0c0 5.9 7 12 7 12z" fill="#fff"/><circle cx="12" cy="10" r="2.8" style="fill:var(--blue-deep)"/></svg>';
+  var CUP_LOGO = '<div class="cup-logo"><img src="assets/cup/logo.svg" alt="Гонки дронов · Кубок России 2026"></div>';
 
   /* =================================================================== */
   /* Стартовый титр                                                      */
@@ -73,7 +72,7 @@
   function StartGfx(parent, item) {
     this.root = h('div', 'start');
     this.root.innerHTML =
-      '<div class="frame"><div class="kv"></div><div class="start-mark">' + CUP_MARK + '</div>' +
+      '<div class="frame"><div class="kv"></div><div class="start-mark">' + CUP_LOGO + '</div>' +
       '<div class="plate"><div class="tag"></div><div class="txt"><div class="l1"></div><div class="l2"></div></div></div>' +
       '<div class="sweep"></div></div><div class="edge"></div>';
     parent.appendChild(this.root);
@@ -97,10 +96,10 @@
     anim(q('.kv'), [{ transform: 'scale(1.14)' }, { transform: 'scale(1)' }], { duration: 1600 });
     anim(q('.plate'), [{ transform: 'translateY(115px)' }, { transform: 'translateY(0)' }], { duration: 500, delay: 450 });
     anim(q('.tag'), [{ transform: 'translateX(-60px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 400, delay: 700 });
-    anim(q('.l1'), [{ opacity: 0, transform: 'skewX(-8deg) translateX(-30px)', textShadow: '-14px 0 0 #3cb9f4, 14px 0 0 #f95357' },
-      { opacity: 1, offset: .35, textShadow: '6px 0 0 #3cb9f4, -6px 0 0 #f95357' },
+    anim(q('.l1'), [{ opacity: 0, transform: 'skewX(-8deg) translateX(-30px)', textShadow: '-14px 0 0 var(--blue), 14px 0 0 var(--red)' },
+      { opacity: 1, offset: .35, textShadow: '6px 0 0 var(--blue), -6px 0 0 var(--red)' },
       { opacity: .6, offset: .55 },
-      { opacity: 1, transform: 'skewX(-8deg) translateX(0)', textShadow: '-4px 3px 0 ' + cssVar('--title-shadow', '#3cb9f4') }], { duration: 650, delay: 780 });
+      { opacity: 1, transform: 'skewX(-8deg) translateX(0)', textShadow: '-4px 3px 0 ' + cssVar('--title-shadow', '#43a0d9') }], { duration: 650, delay: 780 });
     anim(q('.l2'), [{ opacity: 0, letterSpacing: '.8em' }, { opacity: 1, letterSpacing: '.34em' }], { duration: 600, delay: 900 });
     return anim(q('.sweep'), [{ left: '-300px' }, { left: '1500px' }], { duration: 900, delay: 900, easing: 'ease-in-out' });
   };
@@ -400,7 +399,7 @@
     anim(q('.head'), [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)' }], { duration: 600, easing: EASE_IO });
     anim(q('.head .cup-logo'), [{ opacity: 0, transform: 'scale(.6) rotate(-6deg)' }, { opacity: 1, transform: 'none' }], { duration: 520, delay: 120 });
     anim(q('.head .stripes'), [{ transform: 'translateX(-260px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 650, delay: 200 });
-    anim(q('.t1'), [{ opacity: 0, textShadow: '-16px 0 0 #3cb9f4, 16px 0 0 #f95357' }, { opacity: 1, offset: .4, textShadow: '6px 0 0 #3cb9f4, -6px 0 0 #f95357' }, { opacity: 1, textShadow: '-4px 3px 0 ' + cssVar('--title-shadow', '#3cb9f4') }], { duration: 600, delay: 250 });
+    anim(q('.t1'), [{ opacity: 0, textShadow: '-16px 0 0 var(--blue), 16px 0 0 var(--red)' }, { opacity: 1, offset: .4, textShadow: '6px 0 0 var(--blue), -6px 0 0 var(--red)' }, { opacity: 1, textShadow: '-4px 3px 0 ' + cssVar('--title-shadow', '#43a0d9') }], { duration: 600, delay: 250 });
     anim(q('.cols'), [{ opacity: 0, transform: 'translateY(-12px)' }, { opacity: 1, transform: 'none' }], { duration: 350, delay: 300 });
     return this.rowsIn(380);
   };
@@ -558,7 +557,7 @@
   RaceDirectorGfx.prototype.set = function (d, first) {
     d = d || {}; this.data = d;
     var p = d.player || {}, q = this.root.querySelector.bind(this.root);
-    var color = d.mode === 'winner' ? '#ffd84d' : ({ red: '#f95357', yellow: '#ffd84d', green: '#39e26a', blue: '#3cb9f4' }[p.color] || '#3cb9f4');
+    var color = d.mode === 'winner' ? '#ffd84d' : ({ red: cssVar('--red', '#e62e35'), yellow: '#ffd84d', green: '#39e26a', blue: cssVar('--blue', '#43a0d9') }[p.color] || cssVar('--blue', '#43a0d9'));
     this.root.style.setProperty('--rd-color', color);
     this.root.className = 'race-director mode-' + (d.mode || 'leader');
     q('.rd-kicker').textContent = d.mode === 'winner' ? 'ПОБЕДИТЕЛЬ ГОНКИ' : d.mode === 'newLeader' ? 'НОВЫЙ ЛИДЕР' : d.mode === 'position' ? 'СМЕНА ПОЗИЦИЙ' : (d.paused ? 'ЛИДЕР · ПАУЗА' : 'ЛИДЕР ГОНКИ');

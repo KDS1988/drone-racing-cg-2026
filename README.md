@@ -21,7 +21,8 @@ js/core.js     — разбор листов Google Sheets, имена, шина
 js/graphics.js — анимации и вёрстка титров
 js/control.js  — логика пульта
 demo/*.csv     — демо-данные для репетиции (вымышленные результаты!)
-assets/        — логотип (вырезан из KV), ключевой визуал, шрифты Unbounded / Exo 2 (OFL)
+assets/cup/    — логотип, знак и фирменные полосы Кубка России 2026
+assets/fonts/  — Bounded Black, Montserrat и Exo 2 (OFL)
 ```
 
 ## Быстрый старт
