@@ -24,7 +24,8 @@ label input,label select{text-transform:none;letter-spacing:0;color:var(--ink);f
 
 /* --- top --- */
 .top{height:58px;display:flex;align-items:center;gap:16px;padding:0 14px;background:linear-gradient(90deg,#071430,#0a1838);border-bottom:2px solid var(--blue2)}
-.tlogo{height:46px}
+.tlogo{width:60px;aspect-ratio:800 / 450;overflow:hidden}
+.tlogo img{display:block;width:100%;height:auto}
 .ttl{font-family:Unbounded,sans-serif;font-weight:900;font-size:17px;line-height:1.1}
 .ttl small{display:block;font-family:'Exo 2';font-weight:600;font-size:11px;color:var(--mute);letter-spacing:.06em}
 .pills{display:flex;gap:8px;flex:1;min-width:0;flex-wrap:wrap}

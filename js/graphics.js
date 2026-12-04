@@ -64,6 +64,8 @@
   ).then(function () { return document.fonts.ready; }, function () {}) : Promise.resolve();
 
   var GEO_SVG = '<svg viewBox="0 0 24 24" fill="none"><path d="M12 22s7-6.1 7-12a7 7 0 1 0-14 0c0 5.9 7 12 7 12z" fill="#fff"/><circle cx="12" cy="10" r="2.8" fill="#1d6fe0"/></svg>';
+  var CUP_MARK = '<div class="race-mark"><img src="assets/logo.png?v=chr26" alt="Гонки дронов"></div>';
+  var CUP_LOGO = '<div class="cup-logo">' + CUP_MARK + '<span>Кубок России 2026</span></div>';
 
   /* =================================================================== */
   /* Стартовый титр                                                      */
@@ -71,7 +73,7 @@
   function StartGfx(parent, item) {
     this.root = h('div', 'start');
     this.root.innerHTML =
-      '<div class="frame"><div class="kv"></div>' +
+      '<div class="frame"><div class="kv"></div><div class="start-mark">' + CUP_MARK + '</div>' +
       '<div class="plate"><div class="tag"></div><div class="txt"><div class="l1"></div><div class="l2"></div></div></div>' +
       '<div class="sweep"></div></div><div class="edge"></div>';
     parent.appendChild(this.root);
@@ -158,7 +160,7 @@
   /* =================================================================== */
   function LowerGfx(parent, item) {
     this.root = h('div', 'lower');
-    this.root.innerHTML = '<div class="brand"><img src="assets/logo.png?v=chr26" alt=""></div><div class="body"><div class="name"></div><div class="role"></div></div><div class="bar"></div>';
+    this.root.innerHTML = '<div class="brand">' + CUP_LOGO + '</div><div class="body"><div class="name"></div><div class="role"></div></div><div class="bar"></div>';
     parent.appendChild(this.root);
     this.set(item.data);
   }
@@ -173,7 +175,7 @@
   LowerGfx.prototype.in = function () {
     var q = this.root.querySelector.bind(this.root);
     anim(q('.brand'), [{ transform: 'scaleX(0)', opacity: 0 }, { transform: 'scaleX(1)', opacity: 1 }], { duration: 380, easing: EASE_IO });
-    anim(q('.brand img'), [{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 420, delay: 250 });
+    anim(q('.cup-logo'), [{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 420, delay: 250 });
     anim(q('.body'), [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)' }], { duration: 600, delay: 150, easing: EASE_IO });
     anim(q('.bar'), [{ transform: 'skewX(-14deg) scaleX(0)', transformOrigin: 'left' }, { transform: 'skewX(-14deg) scaleX(1)', transformOrigin: 'left' }], { duration: 500, delay: 450 });
     anim(q('.name'), [{ transform: 'translateX(-40px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 480, delay: 360 });
@@ -202,7 +204,7 @@
     this.parent = parent;
     this.root = h('div', 'tbl');
     this.root.innerHTML =
-      '<div class="head"><img class="logo" src="assets/logo.png?v=chr26" alt="">' +
+      '<div class="head">' + CUP_LOGO +
       '<div class="tt"><div class="t1"></div><div class="t2"></div></div><div class="pg"></div>' +
       '<div class="stripes"><div class="speed b"></div><div class="speed r"></div></div></div>' +
       '<div class="cols"></div><div class="rows"></div>';
@@ -396,7 +398,7 @@
   TableGfx.prototype.in = function () {
     var q = this.root.querySelector.bind(this.root);
     anim(q('.head'), [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)' }], { duration: 600, easing: EASE_IO });
-    anim(q('.head .logo'), [{ opacity: 0, transform: 'scale(.6) rotate(-6deg)' }, { opacity: 1, transform: 'none' }], { duration: 520, delay: 120 });
+    anim(q('.head .cup-logo'), [{ opacity: 0, transform: 'scale(.6) rotate(-6deg)' }, { opacity: 1, transform: 'none' }], { duration: 520, delay: 120 });
     anim(q('.head .stripes'), [{ transform: 'translateX(-260px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 650, delay: 200 });
     anim(q('.t1'), [{ opacity: 0, textShadow: '-16px 0 0 #3cb9f4, 16px 0 0 #f95357' }, { opacity: 1, offset: .4, textShadow: '6px 0 0 #3cb9f4, -6px 0 0 #f95357' }, { opacity: 1, textShadow: '-4px 3px 0 ' + cssVar('--title-shadow', '#3cb9f4') }], { duration: 600, delay: 250 });
     anim(q('.cols'), [{ opacity: 0, transform: 'translateY(-12px)' }, { opacity: 1, transform: 'none' }], { duration: 350, delay: 300 });

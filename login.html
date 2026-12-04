@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<title>Вход · Пульт CG · Гонки дронов 2026</title>
+<title>Вход · Пульт CG · Кубок России 2026</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <link rel="stylesheet" href="css/fonts.css">
@@ -10,11 +10,12 @@
   :root{--blue:#3cb9f4;--blue2:#1d6fe0;--red:#f95357;--line:#1d2c50;--mute:#8aa2c8}
   *{box-sizing:border-box}
   html,body{margin:0;height:100%}
-  body{font-family:'Montserrat','Exo 2',system-ui,sans-serif;color:#e8f2ff;background:#020d23 url(assets/texture.jpg) center top/cover no-repeat;display:flex;align-items:center;justify-content:center;padding:16px}
+  body{font-family:'Montserrat','Exo 2',system-ui,sans-serif;color:#e8f2ff;background:radial-gradient(ellipse at center,#0a2b53,#020d23 70%);display:flex;align-items:center;justify-content:center;padding:16px}
   body::before{content:'';position:fixed;inset:0;background:linear-gradient(180deg,rgba(2,13,35,.55),rgba(2,13,35,.92))}
   .card{position:relative;width:min(420px,100%);background:rgba(6,18,46,.92);border:1px solid var(--line);border-radius:14px;padding:30px 28px 26px;box-shadow:0 30px 80px rgba(0,0,0,.5),0 0 0 1px rgba(60,185,244,.15)}
   .card::before{content:'';position:absolute;left:0;right:0;top:0;height:4px;border-radius:14px 14px 0 0;background:linear-gradient(90deg,var(--blue) 0 60%,var(--red) 60% 100%)}
-  .logo{display:block;height:110px;margin:0 auto 10px}
+  .logo{width:176px;aspect-ratio:800 / 450;overflow:hidden;margin:0 auto 12px}
+  .logo img{display:block;width:100%;height:auto}
   h1{font-family:Unbounded,sans-serif;font-weight:900;font-size:20px;text-align:center;margin:4px 0 2px}
   .sub{text-align:center;color:var(--mute);font-size:12.5px;margin-bottom:22px}
   label{display:block;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin-bottom:6px}
@@ -33,9 +34,9 @@
 </head>
 <body>
 <form class="card" id="f" autocomplete="on">
-  <img class="logo" src="assets/logo.png?v=chr26" alt="Гонки дронов · Первенство России 2026">
+  <div class="logo"><img src="assets/logo.png?v=chr26" alt="Гонки дронов"></div>
   <h1>ПУЛЬТ CG</h1>
-  <div class="sub">Доступ только для операторов трансляции</div>
+  <div class="sub">Кубок России 2026</div>
   <label for="pw">Пароль</label>
   <input type="password" id="pw" name="password" autocomplete="current-password" autofocus required>
   <label class="rem"><input type="checkbox" id="rem" checked> Запомнить меня на этом ПК</label>
