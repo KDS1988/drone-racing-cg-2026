@@ -1,0 +1,25 @@
+@font-face {
+  font-family: 'Bounded';
+  src: url('../assets/fonts/bounded-black.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 900;
+  font-display: swap;
+}
+
+:root {
+  /* Цвета экранной версии графики из макетов Кубка России 2026. */
+  --cup-purple: #24173d;
+  --cup-purple-rgb: 36, 23, 61;
+  --cup-night: #1c142e;
+  --cup-night-rgb: 28, 20, 46;
+  --cup-violet: #391f5a;
+  --cup-violet-rgb: 57, 31, 90;
+  --cup-red: #e62e35;
+  --cup-red-rgb: 230, 46, 53;
+  --cup-blue: #43a0d9;
+  --cup-blue-rgb: 67, 160, 217;
+  --cup-blue-dark: #1c578f;
+  --cup-white: #fff;
+  --cup-muted: #c9bcdb;
+  --cup-display: 'Bounded', 'Exo 2', Arial, sans-serif;
+}
