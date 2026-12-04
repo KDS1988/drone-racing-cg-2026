@@ -18,7 +18,7 @@
   var LS_KEY = 'drone-cg-panel-v1';
   var DEFAULT_STORE = {
     config: clone(CG.DEFAULT_CONFIG),
-    start: { tag: 'Класс 75', line1: 'Первенство России по гонкам дронов', line2: 'Юниоры · Юниорки · Личный и командный зачёт' },
+    start: { tag: '', line1: CG.DEFAULT_CONFIG.eventTitle, line2: 'Личный и командный зачёт' },
     geo: { city: 'Город', date: 'Дата проведения' },
     lowers: [
       { name: 'Имя ФАМИЛИЯ', role: 'Главный судья соревнований' },
@@ -31,23 +31,41 @@
   var store;
   try { store = JSON.parse(localStorage.getItem(LS_KEY)) || {}; } catch (e) { store = {}; }
   store = Object.assign(clone(DEFAULT_STORE), store);
+  var oldSheetsVersion = (store.config && store.config.sheetsVersion) || 0;
   store.config = Object.assign(clone(CG.DEFAULT_CONFIG), store.config || {});
-  // переход на полный каталог листов (75 / 200 / 330 / ТС)
-  if (store.config.sheetsVersion !== CG.DEFAULT_CONFIG.sheetsVersion || !Array.isArray(store.config.sheets)) {
-    // таблица переехала: «Первенство» → «Чемпионат России 2026»
-    if (store.config.sheetId === '1np8-5BWWoadGkBZ2pqfEHBzXOesoQN1hMA-1ylbv8Xo') store.config.sheetId = CG.DEFAULT_CONFIG.sheetId;
-    store.config.sheets = clone(CG.DEFAULT_CONFIG.sheets);
-    store.config.sheetsVersion = CG.DEFAULT_CONFIG.sheetsVersion;
+  var previousBooks = ['1np8-5BWWoadGkBZ2pqfEHBzXOesoQN1hMA-1ylbv8Xo', '1XR4bUiHKdA0MMtmi-vHocZyL1uXBP6Ou66xEmqDhw2A'];
+  var migrateBook = Number(oldSheetsVersion) < 4 && previousBooks.indexOf(store.config.sheetId) >= 0;
+  if (migrateBook) {
+    store.config.sheetId = CG.DEFAULT_CONFIG.sheetId;
+    store.config.source = 'google';
     store.tables = {};
   }
+  if (Number(oldSheetsVersion) < 3 || !Array.isArray(store.config.sheets)) {
+    store.config.sheets = clone(CG.DEFAULT_CONFIG.sheets);
+    store.tables = {};
+  }
+  store.config.sheetsVersion = CG.DEFAULT_CONFIG.sheetsVersion;
+  function updateDefaultStart(start) {
+    if (!start || !/^(?:первенство|чемпионат) россии по гонкам дронов$/i.test(start.line1)) return false;
+    start.line1 = DEFAULT_STORE.start.line1;
+    if (start.line2 === 'Юниоры · Юниорки · Личный и командный зачёт') {
+      start.line2 = DEFAULT_STORE.start.line2;
+      if (start.tag === 'Класс 75') start.tag = DEFAULT_STORE.start.tag;
+    }
+    return true;
+  }
+  var updatedStart = Number(oldSheetsVersion) < 4 && updateDefaultStart(store.start);
   CG.DEFAULT_CONFIG.sheets.forEach(function (d) {
-    if (!store.config.sheets.some(function (s) { return s.key === d.key; })) store.config.sheets.push(clone(d));
+    var saved = store.config.sheets.find(function (s) { return s.key === d.key; });
+    if (!saved) store.config.sheets.push(clone(d));
+    else if (migrateBook) saved.gid = d.gid;
   });
   if (!store.collapsed) store.collapsed = {};
   if (!store.logos || !Array.isArray(store.logos.items)) store.logos = { items: [], interval: 5, plate: 'white' };
   store.director = Object.assign({ enabled: true, changeSeconds: 5 }, store.director || {});
   var saveTimer = null;
   function save() { clearTimeout(saveTimer); saveTimer = setTimeout(function () { try { localStorage.setItem(LS_KEY, JSON.stringify(store)); } catch (e) {} }, 250); }
+  if (migrateBook || updatedStart || oldSheetsVersion !== CG.DEFAULT_CONFIG.sheetsVersion) save();
   var cfg = store.config;
   if (!cfg.fbUrl) cfg.fbUrl = CG.DEFAULT_CONFIG.fbUrl || '';
   // на GitHub Pages сервера нет — по умолчанию облачный режим
@@ -73,8 +91,14 @@
       return true;
     });
   }
-  cfg.sheets.forEach(function (s) { DATA[s.key] = { parsed: null, at: 0, err: null, hash: '', busy: false, last: 0 }; });
+  function resetSheet(s) { DATA[s.key] = { parsed: null, at: 0, err: null, hash: '', busy: false, last: 0 }; }
+  cfg.sheets.forEach(resetSheet);
   function sheetByKey(k) { return cfg.sheets.filter(function (s) { return s.key === k; })[0]; }
+  function sheetSource(s) {
+    if (!s || s.on === false || !CG.sheetCsvUrl(cfg, s) || cfg.source === 'raceApi') return '';
+    if (cfg.source === 'file' && OFFLINE.fileName && offlineCsv(s) == null) return '';
+    return cfg.source === 'google' ? 'google:' + cfg.sheetId + ':' + s.gid : cfg.source + ':' + s.key;
+  }
 
   /* ---------- live API гонки: один JSON-снимок со всеми четырьмя пилотами ---------- */
   var RACE = { data: null, at: 0, err: null, busy: false, last: 0, hash: '' };
@@ -262,7 +286,8 @@
       });
       OFFLINE = { byName: byName, fileName: file.name, at: Date.now() };
       try { localStorage.setItem(OFF_KEY, JSON.stringify(OFFLINE)); } catch (e) { toast('Файл загружен, но не сохранён в браузере (слишком большой) — после перезагрузки пульта загрузите его снова', true); }
-      cfg.sheets.forEach(function (sh) { DATA[sh.key].hash = ''; DATA[sh.key].parsed = null; DATA[sh.key].err = null; });
+      cfg.sheets.forEach(resetSheet);
+      if (clearChangedSheetTitle()) { sendState(); setupFlip(); }
       renderList(); reloadAll();
       var found = cfg.sheets.filter(function (sh) { return sh.on !== false && offlineCsv(sh); }).length;
       toast('Загружен «' + file.name + '»: листов в файле ' + n + ', в пульте ' + found);
@@ -273,26 +298,30 @@
     var d = DATA[s.key];
     if (d.busy) return Promise.resolve();
     d.busy = true; d.last = Date.now();
+    var sheetId = cfg.sheetId, gid = s.gid;
     var url = CG.sheetCsvUrl(cfg, s);
     if (!url) { d.busy = false; return Promise.resolve(); }
     var p = cfg.source === 'file'
       ? (offlineCsv(s) != null ? Promise.resolve(offlineCsv(s)) : Promise.reject(new Error(OFFLINE.fileName ? 'нет листа «' + s.name + '» в файле' : 'загрузите файл .xlsx')))
       : fetchText(url).catch(function (e) {
-      if (cfg.source === 'google' && bus && bus.mode === 'server') {
-        return fetchText('api/sheet?id=' + encodeURIComponent(cfg.sheetId) + '&gid=' + encodeURIComponent(s.gid));
+      if (DATA[s.key] === d && cfg.source === 'google' && bus && bus.mode === 'server') {
+        return fetchText('api/sheet?id=' + encodeURIComponent(sheetId) + '&gid=' + encodeURIComponent(gid));
       }
       throw e;
     });
     return p.then(function (txt) {
-      d.err = null; d.at = Date.now();
+      if (DATA[s.key] !== d) return;
       var hsh = hashStr(txt);
-      if (hsh === d.hash) return;
-      d.hash = hsh;
-      d.parsed = CG.parseSheet(CG.parseCSV(txt), s);
-      onDataChanged(s.key);
+      var changed = hsh !== d.hash;
+      if (changed) {
+        d.parsed = CG.parseSheet(CG.parseCSV(txt), s);
+        d.hash = hsh;
+      }
+      d.err = null; d.at = Date.now();
+      if (changed) onDataChanged(s.key);
     }).catch(function (e) {
       d.err = e.message || String(e);
-    }).then(function () { d.busy = false; renderStatus(); });
+    }).then(function () { d.busy = false; if (DATA[s.key] === d) renderStatus(); });
   }
 
   function hotSheets() {
@@ -335,6 +364,13 @@
     return sheetShort(s) + ' · ' + ((p && p.comp) || s.comp) + ' · ' + ((p && p.category) || s.cat);
   }
   function pilotsIn(b) { return b.rows.filter(function (r) { return r.pilotsRaw.length; }).length; }
+  function headerCell(b) {
+    var column = '';
+    for (var n = b.col + 1; n > 0; n = Math.floor((n - 1) / 26)) {
+      column = String.fromCharCode(65 + (n - 1) % 26) + column;
+    }
+    return column + (b.row + 1);
+  }
   function catalog() {
     var items = [
       { id: 'start', type: 'start', layer: 'center', label: 'Стартовый титр', group: 'common' },
@@ -353,11 +389,12 @@
         items.push({ id: 'q:' + s.key, type: 'table', layer: 'center', sheet: s.key, kind: 'quali', label: 'Общая таблица', group: s.key,
           count: p.quali.items.length });
       }
-      p.blocks.forEach(function (b) {
-        var n = pilotsIn(b);
-        if (!n) return;
+      var blocks = p.blocks.filter(function (b) { return pilotsIn(b); });
+      blocks.forEach(function (b) {
+        var label = CG.cap(b.label.toLowerCase()).replace(/группа/g, 'Группа').replace(/итог/, 'Итог');
+        if (blocks.some(function (other) { return other !== b && other.label === b.label; })) label += ' (' + headerCell(b) + ')';
         items.push({ id: 'b:' + s.key + ':' + b.id, type: 'table', layer: 'center', sheet: s.key, kind: 'block', blockId: b.id,
-          label: CG.cap(b.label.toLowerCase()).replace(/группа/g, 'Группа').replace(/итог/, 'Итог'), group: s.key, count: n });
+          label: label, group: s.key, count: pilotsIn(b) });
       });
     });
     return items;
@@ -397,16 +434,20 @@
       var cols = [{ key: 'idx', label: '№', role: 'idx' }];
       if (has.rating != null) cols.push({ key: 'rating', label: 'Рейтинг региона', role: 'rating' });
       cols.push({ key: 'pilot', label: team ? 'Пилоты' : 'Пилот', role: 'pilot' });
+      if (has.region != null) cols.push({ key: 'region', label: 'Регион', role: 'region' });
       if (has.okrug != null) cols.push({ key: 'okrug', label: 'Округ', role: 'okrug' });
       if (team && has.laps != null) cols.push({ key: 'laps', label: 'Круги квал.', role: 'laps' });
       if (has.time != null) cols.push({ key: 'time', label: 'Время квал.', role: 'time' });
       if (team && has.teamTime != null) cols.push({ key: 'teamTime', label: 'Время команды', role: 'time' });
       if (has.placeQ != null) cols.push({ key: 'placeQ', label: 'Место квал.', role: 'place2' });
       if (has.placeG != null) cols.push({ key: 'placeG', label: 'Место групп.', role: 'place2' });
+      if (has.penalty != null) cols.push({ key: 'penalty', label: 'Штраф', role: 'score' });
+      if (has.grade != null) cols.push({ key: 'grade', label: 'Разряд', role: 'num' });
       var rows = (p.quali ? p.quali.items : []).map(function (it) {
         return { id: it.rowId, cells: {
           idx: it.idx, rating: it.rating, pilot: it.pilotsRaw.map(function (x) { return CG.formatName(x, known); }).join(' | '),
-          okrug: it.okrug, laps: it.laps, time: it.time, teamTime: it.teamTime, placeQ: it.placeQ, placeG: it.placeG } };
+          region: it.region, okrug: it.okrug, laps: it.laps, time: it.time, teamTime: it.teamTime,
+          placeQ: it.placeQ, placeG: it.placeG, penalty: it.penalty, grade: it.grade } };
       });
       return { columns: cols, rows: rows, title: 'Общая таблица', defaultHidden: {}, team: team };
     }
@@ -517,7 +558,9 @@
   function makeLayerItem(item) {
     var data = payloadFor(item);
     if (!data) return null;
-    return { key: item.id, type: item.type, take: takeN++, data: data, sheet: item.sheet || null, label: itemLabel(item) };
+    var layer = { key: item.id, type: item.type, take: takeN++, data: data, sheet: item.sheet || null, label: itemLabel(item) };
+    if (item.sheet) layer.sheetSource = sheetSource(sheetByKey(item.sheet));
+    return layer;
   }
   function itemLabel(item) {
     if (!item) return '';
@@ -543,11 +586,23 @@
   function isOnAir(id) { return ['center', 'bottom', 'corner'].some(function (L) { return state[L] && state[L].key === id; }); }
   function toggle(id) { var it = itemById(id); if (!it) return; if (isOnAir(id)) out(it.layer); else take(id); }
 
+  function clearChangedSheetTitle() {
+    var current = state.center;
+    if (!current || !current.sheet) return false;
+    var source = sheetSource(sheetByKey(current.sheet));
+    if (source && current.sheetSource === source) return false;
+    state.center = null;
+    return true;
+  }
+
   /** пересчитать данные титров в эфире (после правки / обновления таблицы) */
   function refreshOnAir() {
     var changed = false;
     ['center', 'bottom', 'corner'].forEach(function (L) {
       var cur = state[L]; if (!cur) return;
+      if (cur.sheet && DATA[cur.sheet] && DATA[cur.sheet].parsed && !ITEMS.some(function (item) { return item.id === cur.key; })) {
+        state[L] = null; changed = true; setupFlip(); return;
+      }
       var item = itemById(cur.key); if (!item) return;
       var d = payloadFor(item); if (!d) return;
       if (JSON.stringify(d) !== JSON.stringify(cur.data)) { cur.data = d; cur.label = itemLabel(item); changed = true; }
@@ -1092,10 +1147,11 @@
   };
   $('#srcSel').onchange = function () {
     cfg.source = this.value; save(); syncFileBtn();
+    if (clearChangedSheetTitle()) { sendState(); setupFlip(); }
     if (cfg.source !== 'raceApi' && state.race) { state.race = null; sendState(); }
     renderDirectorStatus();
     if (cfg.source === 'file' && !OFFLINE.fileName) setTimeout(function () { $('#xlsxIn').click(); }, 50);
-    cfg.sheets.forEach(function (s) { DATA[s.key] = { parsed: null, at: 0, err: null, hash: '', busy: false, last: 0 }; });
+    cfg.sheets.forEach(resetSheet);
     renderList(); renderEditor(); reloadAll();
   };
 
@@ -1119,22 +1175,44 @@
   $('#sCancel').onclick = function () { modal.hidden = true; };
   $('#sSave').onclick = function () {
     var m = /\/d\/([\w-]+)/.exec($('#sSheetId').value); // можно вставить всю ссылку
-    cfg.sheetId = m ? m[1] : $('#sSheetId').value.trim();
-    cfg.raceApiUrl = $('#sRaceApiUrl').value.trim() || CG.DEFAULT_CONFIG.raceApiUrl;
-    if (!/^https?:\/\//i.test(cfg.raceApiUrl)) { toast('Укажите корректный URL API', true); return; }
+    var sheetId = m ? m[1] : $('#sSheetId').value.trim();
+    var raceApiUrl = $('#sRaceApiUrl').value.trim() || CG.DEFAULT_CONFIG.raceApiUrl;
+    var fbUrl = CG.normFbUrl($('#sFbUrl').value);
+    if (!/^[\w-]+$/.test(sheetId)) { toast('Укажите корректный ID Google-таблицы', true); return; }
+    if (!/^https?:\/\//i.test(raceApiUrl)) { toast('Укажите корректный URL API', true); return; }
+    if ($('#sTransport').value === 'firebase' && !fbUrl) { toast('Укажите адрес Firebase', true); return; }
+    var workbookChanged = cfg.sheetId !== sheetId;
+    cfg.sheetId = sheetId;
+    cfg.raceApiUrl = raceApiUrl;
     cfg.racePollMs = Math.max(500, Math.min(10000, +$('#sRacePollMs').value || 1000));
     store.director.enabled = $('#sDirectorEnabled').checked;
     store.director.changeSeconds = Math.max(2, Math.min(15, +$('#sDirectorDuration').value || 5));
     cfg.pollActive = Math.max(1, +$('#sPollA').value || 3);
     cfg.pollAll = Math.max(5, +$('#sPollB').value || 30);
-    $$('[data-gid]').forEach(function (inp) { cfg.sheets[+inp.dataset.gid].gid = inp.value.replace(/\D/g, ''); });
-    $$('[data-on]').forEach(function (inp) { cfg.sheets[+inp.dataset.on].on = inp.checked; });
-    renderList();
+    $$('[data-gid]').forEach(function (inp) {
+      var sheet = cfg.sheets[+inp.dataset.gid], gid = inp.value.replace(/\D/g, '');
+      if (workbookChanged || sheet.gid !== gid) {
+        resetSheet(sheet);
+        if (cfg.source === 'google') {
+          delete store.tables['q:' + sheet.key];
+          Object.keys(store.tables).forEach(function (id) {
+            if (id.indexOf('b:' + sheet.key + ':') === 0) delete store.tables[id];
+          });
+        }
+      }
+      sheet.gid = gid;
+    });
+    $$('[data-on]').forEach(function (inp) {
+      var sheet = cfg.sheets[+inp.dataset.on];
+      if (sheet.on !== inp.checked) resetSheet(sheet);
+      sheet.on = inp.checked;
+    });
+    if (clearChangedSheetTitle()) { sendState(); setupFlip(); }
+    renderList(); renderEditor();
     var prevT = cfg.transport + '|' + cfg.fbUrl + '|' + cfg.room;
     cfg.transport = $('#sTransport').value;
-    cfg.fbUrl = CG.normFbUrl($('#sFbUrl').value);
+    cfg.fbUrl = fbUrl;
     cfg.room = CG.normRoom($('#sRoom').value) || cfg.room;
-    if (cfg.transport === 'firebase' && !cfg.fbUrl) { toast('Укажите адрес Firebase', true); return; }
     save(); modal.hidden = true;
     if (prevT !== cfg.transport + '|' + cfg.fbUrl + '|' + cfg.room) { setTimeout(function () { location.reload(); }, 300); return; }
     if (cfg.source === 'raceApi' && RACE.data) updateDirector(RACE.data, null);
@@ -1187,6 +1265,10 @@
     if (!bus._gotInitial) {
       bus._gotInitial = true;
       state.center = st.center || null; state.bottom = st.bottom || null; state.corner = st.corner || null; state.race = st.race || null;
+      var changed = clearChangedSheetTitle();
+      if (state.center && state.center.type === 'start') changed = updateDefaultStart(state.center.data) || changed;
+      if (changed) sendState();
+      refreshOnAir();
       renderList(); renderOnAir(); setupFlip();
     }
   }, syncStatus, useFirebase() ? { fb: CG.normFbUrl(cfg.fbUrl), room: CG.normRoom(cfg.room) } : null);

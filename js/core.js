@@ -1,5 +1,5 @@
 /*!
- * Гонки дронов — Первенство России 2026 · CG-пакет
+ * Гонки дронов — Кубок России 2026 · CG-пакет
  * core.js — общий модуль: конфиг, CSV, разбор листов Google Sheets, имена, шина синхронизации.
  * Работает и в браузере (window.CG), и в Node (require) — для тестов.
  */
@@ -13,15 +13,15 @@
   /* Конфигурация по умолчанию                                           */
   /* ------------------------------------------------------------------ */
   var DEFAULT_CONFIG = {
-    sheetId: '1XR4bUiHKdA0MMtmi-vHocZyL1uXBP6Ou66xEmqDhw2A',   // «Чемпионат России 2026»
+    sheetId: '1hE-3fbLFbXTHFF-0ONRjyVi-jYw-YVRCluGbRtIOdGk',   // «Кубок России 2026»
     fbUrl: 'https://kds88-title-default-rtdb.europe-west1.firebasedatabase.app', // облачная синхронизация (Firebase RTDB)
     source: 'google',          // 'google' | 'demo' | 'file' | 'raceApi'
     raceApiUrl: 'https://sf.fgdrrace.ru/api',
     racePollMs: 1000,          // частота опроса live API
     pollActive: 3,             // сек — опрос листа, который в эфире / в редакторе
     pollAll: 30,               // сек — фоновый опрос остальных листов
-    eventTitle: 'Первенство России',
-    sheetsVersion: 3,
+    eventTitle: 'Кубок России 2026',
+    sheetsVersion: 4,
     sheets: null              // заполняется из SHEET_CATALOG
   };
 
@@ -142,7 +142,7 @@
   ];
   var GROUP_RE = /группа\s*(\d+)|(\d+)\s*группа/i;
   function groupOf(v) { var m = GROUP_RE.exec(norm(v)); return m ? (m[1] || m[2]) : null; }
-  function isLabel(v) { v = norm(v); return !!v && (!!groupOf(v) || !!stageOf(v) || /^(команда|место)$/i.test(v)); }
+  function isLabel(v) { v = norm(v); return !!v && (!!groupOf(v) || !!stageOf(v) || /^(команда|место|ранг)$/i.test(v)); }
 
   /** значения двух пилотов команды: «9 | 10», пропуск — «—» */
   function joinPilots(arr) {
@@ -174,14 +174,20 @@
     }
     // «КЛАСС 330 ЛИЧНЫЙ ЗАЧЁТ» → класс, зачёт и режим берём из самого листа
     var tm = /класс\s+(\S+)/i.exec(out.title);
-    if (tm) out.cls = 'Класс ' + tm[1];
+    var simulator = /^ТС(?:\s|$)/i.test(sheet.name) || /^класс технический симулятор/i.test(out.title);
+    if (simulator) out.cls = 'Технический симулятор';
+    else if (tm) out.cls = 'Класс ' + tm[1];
     if (/командн/i.test(out.title)) { team = true; out.mode = 'team'; out.comp = 'Командный зачёт'; }
     else if (/личн/i.test(out.title)) { team = false; out.mode = 'individual'; out.comp = 'Личный зачёт'; }
-    out.short = (tm ? tm[1] : (sheet.cls || '').replace(/^класс\s*/i, '')) + ' ' + (team ? 'КЗ' : 'ЛЗ') + ' ' + (/юниорк|женщин|девушк/i.test(out.category) ? 'Ж' : 'М');
+    var classShort = simulator ? 'ТС' : (tm ? tm[1] : (sheet.cls || '').replace(/^класс\s*/i, ''));
+    out.short = classShort + ' ' + (team ? 'КЗ' : 'ЛЗ') + ' ' + (/юниорк|женщин|девушк/i.test(out.category) ? 'Ж' : 'М');
 
     /* ---------- Квалификация (основная таблица слева) ---------- */
     var hr = -1;
-    for (r = 0; r < Math.min(nRows, 40); r++) if (G(r, 0) === '№' && low(G(r, 2)) === 'фио') { hr = r; break; }
+    // У Кубка ФИО в B, у Чемпионата в C, в симуляторе в D после двух ID.
+    for (r = 0; r < Math.min(nRows, 40); r++) {
+      if (G(r, 0) === '№' && [1, 2, 3].some(function (c) { return low(G(r, c)) === 'фио'; })) { hr = r; break; }
+    }
     if (hr >= 0) {
       var qcols = {}, lastQ = 0;
       for (c = 0; c < nCols; c++) {
@@ -194,17 +200,19 @@
         else if (h === 'регион') qcols.region = c;
         else if (h === 'округ') qcols.okrug = c;
         else if (/^круги/.test(h)) qcols.laps = c;
-        else if (/^время команд/.test(h)) qcols.teamTime = c;
+        else if (/^время (команд|квал\.? общее)/.test(h)) qcols.teamTime = c;
         else if (/^время/.test(h)) qcols.time = c;
         else if (/^место квал/.test(h)) qcols.placeQ = c;
         else if (/^место групп/.test(h)) qcols.placeG = c;
+        else if (h === 'штраф') qcols.penalty = c;
+        else if (h === 'разряд') qcols.grade = c;
       }
       var items = [], cur = null, empty = 0;
       var rowEmpty = function (rr) { for (var k = 0; k <= lastQ; k++) if (G(rr, k)) return false; return true; };
       for (r = hr + 1; r < nRows; r++) {
         if (rowEmpty(r)) { if (++empty >= 2) break; continue; }
         empty = 0;
-        var idx = G(r, qcols.idx), fio = G(r, qcols.fio);
+        var idx = clean(G(r, qcols.idx)), fio = clean(G(r, qcols.fio));
         if (idx) {
           cur = {
             rowId: 'r' + r, idx: idx,
@@ -214,18 +222,21 @@
             placeQ: qcols.placeQ != null ? clean(G(r, qcols.placeQ)) : null,
             placeG: qcols.placeG != null ? clean(G(r, qcols.placeG)) : null,
             teamTime: qcols.teamTime != null ? clean(G(r, qcols.teamTime)) : null,
-            pilotsRaw: [], times: [qcols.time != null ? clean(G(r, qcols.time)) : '']
+            penalty: clean(G(r, qcols.penalty)),
+            pilotsRaw: [], times: [], grades: []
           };
           items.push(cur);
-          if (!isPlaceholder(fio)) cur.pilotsRaw.push(fio);
-        } else if (cur && team && fio && !isPlaceholder(fio)) {
+        }
+        if (cur && (idx || team) && !isPlaceholder(fio)) {
           cur.pilotsRaw.push(fio);
-          cur.times.push(qcols.time != null ? clean(G(r, qcols.time)) : '');
+          cur.times.push(clean(G(r, qcols.time)));
+          cur.grades.push(clean(G(r, qcols.grade)));
         }
       }
       items = items.filter(function (it) { return it.pilotsRaw.length > 0 && !/^\d{3,}$/.test(it.idx); });
       items.forEach(function (it) {
-        if (team && qcols.time != null) it.time = joinPilots(it.times.slice(0, Math.max(1, it.pilotsRaw.length)));
+        if (team && qcols.time != null) it.time = joinPilots(it.times);
+        it.grade = team ? joinPilots(it.grades) : it.grades[0];
         it.pilotsRaw.forEach(function (p) { var w = norm(p).split(' '); if (w[0]) out.known[low(w[0])] = 1; });
         if (isPlaceholder(it.rating)) it.rating = '';
         if (isPlaceholder(it.okrug)) it.okrug = '';
@@ -245,22 +256,29 @@
       }
       return { stage: stage || 'Заезд', group: group };
     };
-    var pilotOk = function (p) { return p && !isPlaceholder(p) && /[A-Za-zА-Яа-яЁё]/.test(p); }; // числа-«хвосты» формул — не пилоты
+    var pilotOk = function (p) { return !isPlaceholder(p) && !isErr(p) && /[A-Za-zА-Яа-яЁё]/.test(p); };
     for (r = 0; r < nRows; r++) {
       for (c = 1; c < nCols; c++) {
         var a = low(G(r, c)), b = low(G(r, c + 1));
         var isPilotHdr = (b === 'ранг' || b === 'фио' || b === 'пилот' || b === 'пилоты');
+        var simulatorFinal = simulator && a === 'ранг' && b === 'пилот' && low(G(r, c + 2)) === 'никнейм';
         var grouped = a === 'группа' && b !== 'ранг' && isPilotHdr;
-        if (!(((a === 'место' || a === 'команда') && isPilotHdr) || grouped)) continue;
-        // колонки
-        var cols = [], cc = c;
-        while (cc < nCols && G(r, cc)) {
-          var lab = G(r, cc);
-          cols.push({ c: cc, key: 'c' + cc, label: lab, role: colRole(lab) });
-          cc++;
-        }
+        if (!(((a === 'место' || a === 'команда') && isPilotHdr) || grouped || simulatorFinal)) continue;
         var sg = findStage(r, c), rr;
         var stage = sg.stage, group = sg.group;
+        // колонки
+        var cols = [], cc = c;
+        // В квалификации 75 КЗ Ж у второй группы три пустых заголовка перед «Нарушениями».
+        // Пустая колонка после трёх карт присутствует и в финале симулятора ЛЗ.
+        var teamQualHeaders = ['место', 'пилот', 'канал', 'цвет'];
+        var teamQual = team && stage === 'Квалификация' && low(G(r, c + 7)) === 'нарушения' &&
+          teamQualHeaders.every(function (header, i) { return low(G(r, c + i)) === header; });
+        var lastHeader = teamQual ? c + 7 : (simulatorFinal ? c + 8 : c);
+        while (cc < nCols && (G(r, cc) || cc <= lastHeader)) {
+          var lab = G(r, cc);
+          if (lab) cols.push({ c: cc, key: 'c' + cc, label: lab, role: colRole(lab) });
+          cc++;
+        }
         var hasSum = cols.some(function (x) { return x.role === 'total'; });
         var pilotCol = cols.filter(function (x) { return x.role === 'pilot'; })[0];
         var placeCol = cols[0];
@@ -290,12 +308,15 @@
 
         var rowsOut = [];
         var stopAt = function (rr2) { var v2 = G(rr2, c); return v2 && isLabel(v2) && !/^\d+$/.test(v2); };
-        if (hasSum) {
-          // личный зачёт: строка шаблона = есть «Сумма» (формула) или место / ранг
+        if (!team || (hasSum && !simulatorFinal)) {
+          // В финале до внесения результатов может быть заполнен только пилот.
+          var emptyRows = 0;
           for (rr = r + 1; rr < nRows; rr++) {
             if (stopAt(rr)) break;
-            var ok = G(rr, sumCol.c) || G(rr, placeCol.c) || (rankCol && G(rr, rankCol.c));
-            if (!ok) { if (rowsOut.length) break; if (rr - r > 2) break; continue; }
+            var ok = (sumCol && G(rr, sumCol.c)) || G(rr, placeCol.c) || (rankCol && G(rr, rankCol.c)) ||
+              (pilotCol && pilotOk(G(rr, pilotCol.c)));
+            if (!ok) { if (++emptyRows >= 8) break; continue; }
+            emptyRows = 0;
             var cells = cellsOf(rr);
             rowsOut.push({ rowId: 'r' + rr, cells: cells, pilotsRaw: pilotCol && pilotOk(cells[pilotCol.key]) ? [cells[pilotCol.key]] : [] });
           }
@@ -307,7 +328,7 @@
           for (rr = r + 1; rr < nRows && rr < r + 120; rr += 2) {
             if (stopAt(rr)) break;
             var two = stopAt(rr + 1) ? [rr] : [rr, rr + 1];
-            if (two.every(blockEmpty)) { if (++emp >= 4) break; continue; }
+            if (two.every(blockEmpty)) { if (++emp >= 8) break; continue; }
             emp = 0;
             var t = { rowId: 'r' + rr, cells: {}, pilotsRaw: [], vals: {} };
             cols.forEach(function (x) { if (x !== pilotCol) t.vals[x.key] = two.map(function (q) { return clean(G(q, x.c)); }); });
@@ -519,7 +540,7 @@
   };
 
   return {
-    VERSION: '20261121d',   // меняется при каждом выпуске (и в ?v= в html) — графика сама перезагрузится, если пульт новее
+    VERSION: '20261204a',   // меняется при каждом выпуске (и в ?v= в html) — графика сама перезагрузится, если пульт новее
     DEFAULT_CONFIG: DEFAULT_CONFIG, SHEET_CATALOG: SHEET_CATALOG, sheetFromName: sheetFromName,
     sheetCsvUrl: sheetCsvUrl,
     parseCSV: parseCSV,
