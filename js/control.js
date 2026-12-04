@@ -298,7 +298,7 @@
     var d = DATA[s.key];
     if (d.busy) return Promise.resolve();
     d.busy = true; d.last = Date.now();
-    var sheetId = cfg.sheetId, gid = s.gid;
+    var sheetId = cfg.sheetId, gid = s.gid, source = cfg.source;
     var url = CG.sheetCsvUrl(cfg, s);
     if (!url) { d.busy = false; return Promise.resolve(); }
     var p = cfg.source === 'file'
@@ -314,7 +314,7 @@
       var hsh = hashStr(txt);
       var changed = hsh !== d.hash;
       if (changed) {
-        d.parsed = CG.parseSheet(CG.parseCSV(txt), s);
+        d.parsed = CG.parseSheet(CG.parseCSV(txt), s, source === 'google' ? sheetId : null);
         d.hash = hsh;
       }
       d.err = null; d.at = Date.now();

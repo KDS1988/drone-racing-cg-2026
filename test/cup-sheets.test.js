@@ -25,6 +25,48 @@ test('Cup team roster reads column B and combines each pair of pilots', () => {
   assert.equal(team.grade, 'КМС | МС');
 });
 
+test('Cup 330 КЗ М reads its four official ranges and excludes other blocks', () => {
+  const sheet = findSheet('330 КЗ М');
+  const grid = Array.from({ length: 940 }, () => []);
+  function write(row, col, ...values) {
+    values.forEach((value, i) => { grid[row - 1][col - 1 + i] = value; });
+  }
+  const qual = ['Место', 'Пилот', 'Канал', 'Цвет', 'Круги', 'Лучший круг', 'Время', 'Нарушения'];
+  write(6, 6, 'КЛАСС 330 КОМАНДНЫЙ ЗАЧЁТ');
+  write(10, 1, '№', 'ФИО', 'Регион');
+  write(11, 1, '1', 'Абрамов Андрей', 'Регион');
+  write(11, 12, ...qual, 'Соседняя колонка');
+  write(12, 13, 'Иванов Иван');
+  write(13, 13, 'Петров Пётр');
+  write(28, 13, 'Пилот за пределами первой группы');
+  write(30, 12, ...qual);
+  write(31, 13, 'Орлов Олег');
+  write(49, 12, ...qual);
+  write(65, 13, 'Зотов Захар');
+  write(9, 22, 'Финал');
+  write(12, 22, 'Место', 'Пилот', 'Канал', 'Цвет', 'Круги', 'Время', 'Дроны', 'Питстопы', 'Нарушения', 'Штраф', 'Соседняя колонка');
+  write(13, 23, 'Антонов Антон', 'L7');
+  write(28, 23, 'Фёдоров Фёдор');
+  write(29, 23, 'Пилот за пределами финала');
+  write(885, 31, 'Квалификация 1 группа');
+  write(886, 31, ...qual);
+  write(887, 32, 'Пилот из нижнего блока');
+
+  const p = CG.parseSheet(grid, sheet, CG.DEFAULT_CONFIG.sheetId);
+  assert.equal(p.quali.items.length, 1);
+  assert.deepEqual(p.blocks.map(b => [b.stage, b.group, b.row + 1, b.col + 1]), [
+    ['Квалификация', '1', 11, 12], ['Квалификация', '2', 30, 12],
+    ['Квалификация', '3', 49, 12], ['Финал', null, 12, 22]
+  ]);
+  assert.deepEqual(p.blocks.map(b => b.rows.flatMap(r => r.pilotsRaw)), [
+    ['Иванов Иван', 'Петров Пётр'], ['Орлов Олег'], ['Зотов Захар'], ['Антонов Антон', 'Фёдоров Фёдор']
+  ]);
+  assert.equal(p.blocks[0].columns.at(-1).label, 'Нарушения');
+  assert.equal(p.blocks[3].columns.at(-1).label, 'Штраф');
+  assert.equal(p.blocks[3].rows[0].cells.c23, 'L7');
+  assert(CG.parseSheet(grid, sheet, 'another-book').blocks.some(b => b.row + 1 === 886));
+});
+
 test('older roster with rating in B keeps its column C mapping', () => {
   const parsed = CG.parseSheet([
     ['№', 'Рейтинг региона', 'ФИО', 'Регион', 'Округ', 'Время Квал.'],

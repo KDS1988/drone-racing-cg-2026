@@ -12,8 +12,9 @@
   /* ------------------------------------------------------------------ */
   /* Конфигурация по умолчанию                                           */
   /* ------------------------------------------------------------------ */
+  var CUP_SHEET_ID = '1hE-3fbLFbXTHFF-0ONRjyVi-jYw-YVRCluGbRtIOdGk';
   var DEFAULT_CONFIG = {
-    sheetId: '1hE-3fbLFbXTHFF-0ONRjyVi-jYw-YVRCluGbRtIOdGk',   // «Кубок России 2026»
+    sheetId: CUP_SHEET_ID,
     fbUrl: 'https://kds88-title-default-rtdb.europe-west1.firebasedatabase.app', // облачная синхронизация (Firebase RTDB)
     source: 'google',          // 'google' | 'demo' | 'file' | 'raceApi'
     raceApiUrl: 'https://sf.fgdrrace.ru/api',
@@ -141,6 +142,13 @@
     [/финал/i, 'Финал']
   ];
   var GROUP_RE = /группа\s*(\d+)|(\d+)\s*группа/i;
+  // «330 КЗ М» Кубка: номера строк и колонок как в Google Sheets.
+  var CUP_330_KZM_STAGES = {
+    11: { firstCol: 12, lastCol: 19, lastRow: 27, stage: 'Квалификация', group: '1' }, // L11:S27
+    30: { firstCol: 12, lastCol: 19, lastRow: 46, stage: 'Квалификация', group: '2' }, // L30:S46
+    49: { firstCol: 12, lastCol: 19, lastRow: 65, stage: 'Квалификация', group: '3' }, // L49:S65
+    12: { firstCol: 22, lastCol: 31, lastRow: 28, stage: 'Финал', group: null } // V12:AE28
+  };
   function groupOf(v) { var m = GROUP_RE.exec(norm(v)); return m ? (m[1] || m[2]) : null; }
   function isLabel(v) { v = norm(v); return !!v && (!!groupOf(v) || !!stageOf(v) || /^(команда|место|ранг)$/i.test(v)); }
 
@@ -157,7 +165,7 @@
     return null;
   }
 
-  function parseSheet(grid, sheet) {
+  function parseSheet(grid, sheet, bookId) {
     var G = function (r, c) { return grid[r] && grid[r][c] != null ? norm(grid[r][c]) : ''; };
     var nRows = grid.length, nCols = 0, r, c;
     for (r = 0; r < nRows; r++) nCols = Math.max(nCols, grid[r].length);
@@ -257,14 +265,21 @@
       return { stage: stage || 'Заезд', group: group };
     };
     var pilotOk = function (p) { return !isPlaceholder(p) && !isErr(p) && /[A-Za-zА-Яа-яЁё]/.test(p); };
+    var officialStages = bookId === CUP_SHEET_ID && String(sheet.gid) === '1391772719' ? CUP_330_KZM_STAGES : null;
     for (r = 0; r < nRows; r++) {
-      for (c = 1; c < nCols; c++) {
+      var official = officialStages && officialStages[r + 1];
+      if (officialStages && !official) continue;
+      var startCol = official ? official.firstCol - 1 : 1;
+      var scanEnd = official ? Math.min(nCols, official.firstCol) : nCols;
+      var rowEnd = official ? Math.min(nRows, official.lastRow) : nRows;
+      var colEnd = official ? Math.min(nCols, official.lastCol) : nCols;
+      for (c = startCol; c < scanEnd; c++) {
         var a = low(G(r, c)), b = low(G(r, c + 1));
         var isPilotHdr = (b === 'ранг' || b === 'фио' || b === 'пилот' || b === 'пилоты');
         var simulatorFinal = simulator && a === 'ранг' && b === 'пилот' && low(G(r, c + 2)) === 'никнейм';
         var grouped = a === 'группа' && b !== 'ранг' && isPilotHdr;
         if (!(((a === 'место' || a === 'команда') && isPilotHdr) || grouped || simulatorFinal)) continue;
-        var sg = findStage(r, c), rr;
+        var sg = official || findStage(r, c), rr;
         var stage = sg.stage, group = sg.group;
         // колонки
         var cols = [], cc = c;
@@ -273,8 +288,8 @@
         var teamQualHeaders = ['место', 'пилот', 'канал', 'цвет'];
         var teamQual = team && stage === 'Квалификация' && low(G(r, c + 7)) === 'нарушения' &&
           teamQualHeaders.every(function (header, i) { return low(G(r, c + i)) === header; });
-        var lastHeader = teamQual ? c + 7 : (simulatorFinal ? c + 8 : c);
-        while (cc < nCols && (G(r, cc) || cc <= lastHeader)) {
+        var lastHeader = official ? colEnd - 1 : (teamQual ? c + 7 : (simulatorFinal ? c + 8 : c));
+        while (cc < colEnd && (G(r, cc) || cc <= lastHeader)) {
           var lab = G(r, cc);
           if (lab) cols.push({ c: cc, key: 'c' + cc, label: lab, role: colRole(lab) });
           cc++;
@@ -290,7 +305,7 @@
         if (grouped) {
           // «Группа | Пилот | Канал | Цвет | Лучший круг»: группы идут подряд, метка группы — в первой колонке
           var gcols = cols.slice(1), byGroup = {}, gOrder = [], curG = group || '1', emp0 = 0;
-          for (rr = r + 1; rr < nRows && rr < r + 400; rr++) {
+          for (rr = r + 1; rr < rowEnd && rr < r + 400; rr++) {
             var lv0 = G(rr, c);
             if (lv0 && stageOf(lv0) && !groupOf(lv0)) break;
             if (lv0 && groupOf(lv0)) curG = groupOf(lv0);
@@ -311,7 +326,7 @@
         if (!team || (hasSum && !simulatorFinal)) {
           // В финале до внесения результатов может быть заполнен только пилот.
           var emptyRows = 0;
-          for (rr = r + 1; rr < nRows; rr++) {
+          for (rr = r + 1; rr < rowEnd; rr++) {
             if (stopAt(rr)) break;
             var ok = (sumCol && G(rr, sumCol.c)) || G(rr, placeCol.c) || (rankCol && G(rr, rankCol.c)) ||
               (pilotCol && pilotOk(G(rr, pilotCol.c)));
@@ -325,9 +340,9 @@
           // Общие для команды ячейки (место, канал, цвет, время команды) могут стоять в любой из двух строк;
           // личные (круги, лучший круг) — у каждого пилота свои.
           var emp = 0, raws = [];
-          for (rr = r + 1; rr < nRows && rr < r + 120; rr += 2) {
+          for (rr = r + 1; rr < rowEnd && rr < r + 120; rr += 2) {
             if (stopAt(rr)) break;
-            var two = stopAt(rr + 1) ? [rr] : [rr, rr + 1];
+            var two = (official && rr + 1 >= rowEnd) || stopAt(rr + 1) ? [rr] : [rr, rr + 1];
             if (two.every(blockEmpty)) { if (++emp >= 8) break; continue; }
             emp = 0;
             var t = { rowId: 'r' + rr, cells: {}, pilotsRaw: [], vals: {} };
@@ -540,7 +555,7 @@
   };
 
   return {
-    VERSION: '20261204a',   // меняется при каждом выпуске (и в ?v= в html) — графика сама перезагрузится, если пульт новее
+    VERSION: '20261204b',   // меняется при каждом выпуске (и в ?v= в html) — графика сама перезагрузится, если пульт новее
     DEFAULT_CONFIG: DEFAULT_CONFIG, SHEET_CATALOG: SHEET_CATALOG, sheetFromName: sheetFromName,
     sheetCsvUrl: sheetCsvUrl,
     parseCSV: parseCSV,
