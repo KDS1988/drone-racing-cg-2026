@@ -116,7 +116,7 @@
     if (l === '№') return 'idx';
     if (/^рейтинг/.test(l)) return 'rating';
     if (l === 'ранг') return 'rank';
-    if (l === 'фио' || /^пилот/.test(l)) return 'pilot';
+    if (isPilotHeader(l) || /^пилот/.test(l)) return 'pilot';
     if (l === 'округ') return 'okrug';
     if (l === 'регион') return 'region';
     if (l === 'место' || l === 'команда') return 'place';
@@ -142,13 +142,27 @@
     [/финал/i, 'Финал']
   ];
   var GROUP_RE = /группа\s*(\d+)|(\d+)\s*группа/i;
-  // «330 КЗ М» Кубка: номера строк и колонок как в Google Sheets.
-  var CUP_330_KZM_STAGES = {
-    11: { firstCol: 12, lastCol: 19, lastRow: 27, stage: 'Квалификация', group: '1' }, // L11:S27
-    30: { firstCol: 12, lastCol: 19, lastRow: 46, stage: 'Квалификация', group: '2' }, // L30:S46
-    49: { firstCol: 12, lastCol: 19, lastRow: 65, stage: 'Квалификация', group: '3' }, // L49:S65
-    12: { firstCol: 22, lastCol: 31, lastRow: 28, stage: 'Финал', group: null } // V12:AE28
-  };
+  function defaultTitleLayout(bookId, gid) {
+    if (bookId !== CUP_SHEET_ID || String(gid) !== '1391772719') return { auto: true, bindings: [] };
+    return { auto: false, bindings: [
+      { id: 'Квалификация|1|c11', title: 'Квалификация · Группа 1', range: 'L11:S27' },
+      { id: 'Квалификация|2|c11', title: 'Квалификация · Группа 2', range: 'L30:S46' },
+      { id: 'Квалификация|3|c11', title: 'Квалификация · Группа 3', range: 'L49:S65' },
+      { id: 'Финал|c21', title: 'Финал', range: 'V12:AE28' }
+    ] };
+  }
+  function titleKey(title) { return low(title).replace(/\s*[·–—-]\s*/g, ' '); }
+  function isPilotHeader(label) { return /^(фио|ф\.\s*и\.\s*о\.?|пилот(?:ы)?|участник(?:и)?)$/.test(low(label)); }
+  function titleRange(value) {
+    var match = /^\$?([A-Z]{1,3})\$?([1-9]\d{0,7})\s*:\s*\$?([A-Z]{1,3})\$?([1-9]\d{0,7})$/.exec(norm(value).toUpperCase());
+    if (!match) return null;
+    function column(letters) { return letters.split('').reduce(function (n, letter) { return n * 26 + letter.charCodeAt(0) - 64; }, 0); }
+    var firstCol = column(match[1]) - 1, colEnd = column(match[3]);
+    var firstRow = Number(match[2]) - 1, rowEnd = Number(match[4]);
+    if (firstCol >= colEnd || firstRow + 1 >= rowEnd) return null;
+    return { firstRow: firstRow, rowEnd: rowEnd, firstCol: firstCol, colEnd: colEnd,
+      notation: match[1] + match[2] + ':' + match[3] + match[4] };
+  }
   function groupOf(v) { var m = GROUP_RE.exec(norm(v)); return m ? (m[1] || m[2]) : null; }
   function isLabel(v) { v = norm(v); return !!v && (!!groupOf(v) || !!stageOf(v) || /^(команда|место|ранг)$/i.test(v)); }
 
@@ -165,12 +179,31 @@
     return null;
   }
 
-  function parseSheet(grid, sheet, bookId) {
+  function parseSheet(grid, sheet, bookId, titleLayout) {
     var G = function (r, c) { return grid[r] && grid[r][c] != null ? norm(grid[r][c]) : ''; };
     var nRows = grid.length, nCols = 0, r, c;
     for (r = 0; r < nRows; r++) nCols = Math.max(nCols, grid[r].length);
     var team = sheet.mode === 'team';
-    var out = { key: sheet.key, mode: sheet.mode, category: sheet.cat, cls: sheet.cls, comp: sheet.comp, title: '', quali: null, blocks: [], known: {} };
+    var out = { key: sheet.key, mode: sheet.mode, category: sheet.cat, cls: sheet.cls, comp: sheet.comp, title: '', quali: null,
+      blocks: [], known: {}, bindingErrors: [] };
+    var layout = titleLayout || defaultTitleLayout(bookId, sheet.gid);
+    var bindings = layout.bindings || [];
+    var generalBinding = bindings.find(function (b) { return titleKey(b.title) === 'общая таблица'; });
+    function invalidBinding(binding, message) { out.bindingErrors.push(binding.title + ' (' + binding.range + ') — ' + message); }
+    function findBoundHeader(binding, requireNumber) {
+      var bound = titleRange(binding.range);
+      if (!bound) { invalidBinding(binding, 'некорректный диапазон'); return null; }
+      bound.rowEnd = Math.min(bound.rowEnd, nRows);
+      bound.colEnd = Math.min(bound.colEnd, nCols);
+      for (var row = bound.firstRow; row < bound.rowEnd; row++) {
+        var cols = grid[row].slice(bound.firstCol, bound.colEnd);
+        if (cols.some(isPilotHeader) && (!requireNumber || cols.some(function (value) { return norm(value) === '№'; }))) {
+          bound.row = row; return bound;
+        }
+      }
+      invalidBinding(binding, requireNumber ? 'нет шапки с «№» и «ФИО»' : 'нет шапки с «Пилот» или «ФИО»');
+      return null;
+    }
 
     // Категория / заголовок
     for (r = 0; r < Math.min(nRows, 14); r++) {
@@ -191,20 +224,25 @@
     out.short = classShort + ' ' + (team ? 'КЗ' : 'ЛЗ') + ' ' + (/юниорк|женщин|девушк/i.test(out.category) ? 'Ж' : 'М');
 
     /* ---------- Квалификация (основная таблица слева) ---------- */
-    var hr = -1;
+    var qBound = generalBinding && findBoundHeader(generalBinding, true);
+    var hr = qBound ? qBound.row : -1;
+    var qFirstCol = qBound ? qBound.firstCol : 0;
+    var qRowEnd = qBound ? qBound.rowEnd : nRows;
+    var qColEnd = qBound ? qBound.colEnd : nCols;
+    var qTeam = generalBinding && generalBinding.rows && generalBinding.rows !== 'auto' ? generalBinding.rows === 'pair' : team;
     // У Кубка ФИО в B, у Чемпионата в C, в симуляторе в D после двух ID.
-    for (r = 0; r < Math.min(nRows, 40); r++) {
+    for (r = 0; !generalBinding && r < Math.min(nRows, 40); r++) {
       if (G(r, 0) === '№' && [1, 2, 3].some(function (c) { return low(G(r, c)) === 'фио'; })) { hr = r; break; }
     }
     if (hr >= 0) {
-      var qcols = {}, lastQ = 0;
-      for (c = 0; c < nCols; c++) {
+      var qcols = {}, lastQ = qFirstCol;
+      for (c = qFirstCol; c < qColEnd; c++) {
         var h = low(G(hr, c));
-        if (!h) { if (c > 3) break; else continue; }
+        if (!h) { if (!qBound && c > 3) break; else continue; }
         lastQ = c;
         if (h === '№') qcols.idx = c;
         else if (/^рейтинг/.test(h)) qcols.rating = c;
-        else if (h === 'фио') qcols.fio = c;
+        else if (isPilotHeader(h)) qcols.fio = c;
         else if (h === 'регион') qcols.region = c;
         else if (h === 'округ') qcols.okrug = c;
         else if (/^круги/.test(h)) qcols.laps = c;
@@ -216,9 +254,9 @@
         else if (h === 'разряд') qcols.grade = c;
       }
       var items = [], cur = null, empty = 0;
-      var rowEmpty = function (rr) { for (var k = 0; k <= lastQ; k++) if (G(rr, k)) return false; return true; };
-      for (r = hr + 1; r < nRows; r++) {
-        if (rowEmpty(r)) { if (++empty >= 2) break; continue; }
+      var rowEmpty = function (rr) { for (var k = qFirstCol; k <= lastQ; k++) if (G(rr, k)) return false; return true; };
+      for (r = hr + 1; r < qRowEnd; r++) {
+        if (rowEmpty(r)) { if (!qBound && ++empty >= 2) break; continue; }
         empty = 0;
         var idx = clean(G(r, qcols.idx)), fio = clean(G(r, qcols.fio));
         if (idx) {
@@ -235,21 +273,21 @@
           };
           items.push(cur);
         }
-        if (cur && (idx || team) && !isPlaceholder(fio)) {
+        if (cur && (idx || qTeam) && !isPlaceholder(fio)) {
           cur.pilotsRaw.push(fio);
           cur.times.push(clean(G(r, qcols.time)));
           cur.grades.push(clean(G(r, qcols.grade)));
         }
       }
-      items = items.filter(function (it) { return it.pilotsRaw.length > 0 && !/^\d{3,}$/.test(it.idx); });
+      items = items.filter(function (it) { return it.pilotsRaw.length > 0 && (qBound || !/^\d{3,}$/.test(it.idx)); });
       items.forEach(function (it) {
-        if (team && qcols.time != null) it.time = joinPilots(it.times);
-        it.grade = team ? joinPilots(it.grades) : it.grades[0];
+        if (qTeam && qcols.time != null) it.time = joinPilots(it.times);
+        it.grade = qTeam ? joinPilots(it.grades) : it.grades[0];
         it.pilotsRaw.forEach(function (p) { var w = norm(p).split(' '); if (w[0]) out.known[low(w[0])] = 1; });
         if (isPlaceholder(it.rating)) it.rating = '';
         if (isPlaceholder(it.okrug)) it.okrug = '';
       });
-      out.quali = { has: qcols, items: items };
+      out.quali = { has: qcols, items: items, team: qTeam };
     }
 
     /* ---------- Блоки заездов (квалификация, полуфиналы, группы, финалы) ---------- */
@@ -265,114 +303,125 @@
       return { stage: stage || 'Заезд', group: group };
     };
     var pilotOk = function (p) { return !isPlaceholder(p) && !isErr(p) && /[A-Za-zА-Яа-яЁё]/.test(p); };
-    var officialStages = bookId === CUP_SHEET_ID && String(sheet.gid) === '1391772719' ? CUP_330_KZM_STAGES : null;
-    for (r = 0; r < nRows; r++) {
-      var official = officialStages && officialStages[r + 1];
-      if (officialStages && !official) continue;
-      var startCol = official ? official.firstCol - 1 : 1;
-      var scanEnd = official ? Math.min(nCols, official.firstCol) : nCols;
-      var rowEnd = official ? Math.min(nRows, official.lastRow) : nRows;
-      var colEnd = official ? Math.min(nCols, official.lastCol) : nCols;
-      for (c = startCol; c < scanEnd; c++) {
-        var a = low(G(r, c)), b = low(G(r, c + 1));
-        var isPilotHdr = (b === 'ранг' || b === 'фио' || b === 'пилот' || b === 'пилоты');
-        var simulatorFinal = simulator && a === 'ранг' && b === 'пилот' && low(G(r, c + 2)) === 'никнейм';
-        var grouped = a === 'группа' && b !== 'ранг' && isPilotHdr;
-        if (!(((a === 'место' || a === 'команда') && isPilotHdr) || grouped || simulatorFinal)) continue;
-        var sg = official || findStage(r, c), rr;
-        var stage = sg.stage, group = sg.group;
-        // колонки
-        var cols = [], cc = c;
-        // В квалификации 75 КЗ Ж у второй группы три пустых заголовка перед «Нарушениями».
-        // Пустая колонка после трёх карт присутствует и в финале симулятора ЛЗ.
-        var teamQualHeaders = ['место', 'пилот', 'канал', 'цвет'];
-        var teamQual = team && stage === 'Квалификация' && low(G(r, c + 7)) === 'нарушения' &&
-          teamQualHeaders.every(function (header, i) { return low(G(r, c + i)) === header; });
-        var lastHeader = official ? colEnd - 1 : (teamQual ? c + 7 : (simulatorFinal ? c + 8 : c));
-        while (cc < colEnd && (G(r, cc) || cc <= lastHeader)) {
-          var lab = G(r, cc);
-          if (lab) cols.push({ c: cc, key: 'c' + cc, label: lab, role: colRole(lab) });
-          cc++;
-        }
-        var hasSum = cols.some(function (x) { return x.role === 'total'; });
-        var pilotCol = cols.filter(function (x) { return x.role === 'pilot'; })[0];
-        var placeCol = cols[0];
-        var rankCol = cols.filter(function (x) { return x.role === 'rank'; })[0];
-        var sumCol = cols.filter(function (x) { return x.role === 'total'; })[0];
-        var blockEmpty = function (rr2) { for (var k = 0; k < cols.length; k++) if (G(rr2, cols[k].c)) return false; return true; };
-        var cellsOf = function (rr2) { var o = {}; cols.forEach(function (x) { o[x.key] = clean(G(rr2, x.c)); }); return o; };
+    function readBlocks(bound, binding) {
+      var startCol = bound ? bound.firstCol : 1;
+      var scanEnd = bound ? startCol + 1 : nCols;
+      var rowEnd = bound ? bound.rowEnd : nRows;
+      var colEnd = bound ? bound.colEnd : nCols;
+      var headingEnd = bound ? bound.row + 1 : nRows;
+      var blockTeam = binding && binding.rows && binding.rows !== 'auto' ? binding.rows === 'pair' : team;
+      for (var r = bound ? bound.row : 0; r < headingEnd; r++) {
+        for (var c = startCol; c < scanEnd; c++) {
+          var a = low(G(r, c)), b = low(G(r, c + 1));
+          var isPilotHdr = (b === 'ранг' || b === 'фио' || b === 'пилот' || b === 'пилоты');
+          var simulatorFinal = simulator && a === 'ранг' && b === 'пилот' && low(G(r, c + 2)) === 'никнейм';
+          var grouped = !bound && a === 'группа' && b !== 'ранг' && isPilotHdr;
+          if (!bound && !(((a === 'место' || a === 'команда') && isPilotHdr) || grouped || simulatorFinal)) continue;
+          var sg = binding ? null : findStage(r, c), rr;
+          var stage = binding ? (stageOf(binding.title) || 'Заезд') : sg.stage;
+          var group = binding ? groupOf(binding.title) : sg.group;
+          // колонки
+          var cols = [], cc = c;
+          // В квалификации 75 КЗ Ж у второй группы три пустых заголовка перед «Нарушениями».
+          // Пустая колонка после трёх карт присутствует и в финале симулятора ЛЗ.
+          var teamQualHeaders = ['место', 'пилот', 'канал', 'цвет'];
+          var teamQual = team && stage === 'Квалификация' && low(G(r, c + 7)) === 'нарушения' &&
+            teamQualHeaders.every(function (header, i) { return low(G(r, c + i)) === header; });
+          var lastHeader = bound ? colEnd - 1 : (teamQual ? c + 7 : (simulatorFinal ? c + 8 : c));
+          while (cc < colEnd && (G(r, cc) || cc <= lastHeader)) {
+            var lab = G(r, cc);
+            if (lab) cols.push({ c: cc, key: 'c' + cc, label: lab, role: colRole(lab) });
+            cc++;
+          }
+          var hasSum = cols.some(function (x) { return x.role === 'total'; });
+          var pilotCol = cols.filter(function (x) { return x.role === 'pilot'; })[0];
+          var placeCol = bound ? cols.find(function (x) { return x.role === 'place'; }) : cols[0];
+          var rankCol = cols.filter(function (x) { return x.role === 'rank'; })[0];
+          var sumCol = cols.filter(function (x) { return x.role === 'total'; })[0];
+          var blockEmpty = function (rr2) { for (var k = 0; k < cols.length; k++) if (G(rr2, cols[k].c)) return false; return true; };
+          var cellsOf = function (rr2) { var o = {}; cols.forEach(function (x) { o[x.key] = clean(G(rr2, x.c)); }); return o; };
 
-        if (grouped) {
-          // «Группа | Пилот | Канал | Цвет | Лучший круг»: группы идут подряд, метка группы — в первой колонке
-          var gcols = cols.slice(1), byGroup = {}, gOrder = [], curG = group || '1', emp0 = 0;
-          for (rr = r + 1; rr < rowEnd && rr < r + 400; rr++) {
-            var lv0 = G(rr, c);
-            if (lv0 && stageOf(lv0) && !groupOf(lv0)) break;
-            if (lv0 && groupOf(lv0)) curG = groupOf(lv0);
-            if (blockEmpty(rr)) { if (++emp0 >= 6) break; continue; }
-            emp0 = 0;
-            if (!byGroup[curG]) { byGroup[curG] = []; gOrder.push(curG); }
-            var cl = cellsOf(rr); delete cl[placeCol.key];
-            byGroup[curG].push({ rowId: 'r' + rr, cells: cl, pilotsRaw: pilotCol && pilotOk(cl[pilotCol.key]) ? [cl[pilotCol.key]] : [] });
-          }
-          gOrder.forEach(function (gN) {
-            out.blocks.push({ id: stage + '|' + gN + '|c' + c, stage: stage, group: gN, col: c, row: r, columns: gcols, rows: byGroup[gN], team: false });
-          });
-          c = cc; continue;
-        }
-
-        var rowsOut = [];
-        var stopAt = function (rr2) { var v2 = G(rr2, c); return v2 && isLabel(v2) && !/^\d+$/.test(v2); };
-        if (!team || (hasSum && !simulatorFinal)) {
-          // В финале до внесения результатов может быть заполнен только пилот.
-          var emptyRows = 0;
-          for (rr = r + 1; rr < rowEnd; rr++) {
-            if (stopAt(rr)) break;
-            var ok = (sumCol && G(rr, sumCol.c)) || G(rr, placeCol.c) || (rankCol && G(rr, rankCol.c)) ||
-              (pilotCol && pilotOk(G(rr, pilotCol.c)));
-            if (!ok) { if (++emptyRows >= 8) break; continue; }
-            emptyRows = 0;
-            var cells = cellsOf(rr);
-            rowsOut.push({ rowId: 'r' + rr, cells: cells, pilotsRaw: pilotCol && pilotOk(cells[pilotCol.key]) ? [cells[pilotCol.key]] : [] });
-          }
-        } else {
-          // командный: команда = ровно 2 строки шаблона (пилот 1 / пилот 2), считаем парами от заголовка.
-          // Общие для команды ячейки (место, канал, цвет, время команды) могут стоять в любой из двух строк;
-          // личные (круги, лучший круг) — у каждого пилота свои.
-          var emp = 0, raws = [];
-          for (rr = r + 1; rr < rowEnd && rr < r + 120; rr += 2) {
-            if (stopAt(rr)) break;
-            var two = (official && rr + 1 >= rowEnd) || stopAt(rr + 1) ? [rr] : [rr, rr + 1];
-            if (two.every(blockEmpty)) { if (++emp >= 8) break; continue; }
-            emp = 0;
-            var t = { rowId: 'r' + rr, cells: {}, pilotsRaw: [], vals: {} };
-            cols.forEach(function (x) { if (x !== pilotCol) t.vals[x.key] = two.map(function (q) { return clean(G(q, x.c)); }); });
-            two.forEach(function (q) { var pv = pilotCol ? G(q, pilotCol.c) : ''; if (pilotOk(pv)) t.pilotsRaw.push(pv); });
-            raws.push(t);
-            if (stopAt(rr + 1)) break;
-          }
-          // колонка «личная», если хоть у одной команды есть значение во второй строке
-          var personal = {};
-          cols.forEach(function (x) {
-            if (x === pilotCol || x === placeCol || x.role === 'color' || x.role === 'channel') return;
-            personal[x.key] = raws.some(function (t) { var v = t.vals[x.key]; return v && v[1] && !isPlaceholder(v[1]); });
-          });
-          raws.forEach(function (t) {
-            cols.forEach(function (x) {
-              if (x === pilotCol) return;
-              var v = t.vals[x.key];
-              t.cells[x.key] = personal[x.key] ? joinPilots(v) : (v[0] || v[1] || '');
+          if (grouped) {
+            // «Группа | Пилот | Канал | Цвет | Лучший круг»: группы идут подряд, метка группы — в первой колонке
+            var gcols = cols.slice(1), byGroup = {}, gOrder = [], curG = group || '1', emp0 = 0;
+            for (rr = r + 1; rr < rowEnd && rr < r + 400; rr++) {
+              var lv0 = G(rr, c);
+              if (lv0 && stageOf(lv0) && !groupOf(lv0)) break;
+              if (lv0 && groupOf(lv0)) curG = groupOf(lv0);
+              if (blockEmpty(rr)) { if (++emp0 >= 6) break; continue; }
+              emp0 = 0;
+              if (!byGroup[curG]) { byGroup[curG] = []; gOrder.push(curG); }
+              var cl = cellsOf(rr); delete cl[placeCol.key];
+              byGroup[curG].push({ rowId: 'r' + rr, cells: cl, pilotsRaw: pilotCol && pilotOk(cl[pilotCol.key]) ? [cl[pilotCol.key]] : [] });
+            }
+            gOrder.forEach(function (gN) {
+              out.blocks.push({ id: stage + '|' + gN + '|c' + c, stage: stage, group: gN, col: c, row: r, columns: gcols, rows: byGroup[gN], team: false });
             });
-            delete t.vals;
-            rowsOut.push(t);
-          });
-          rowsOut.forEach(function (t) { if (pilotCol) t.cells[pilotCol.key] = t.pilotsRaw.join(' | '); });
+            c = cc; continue;
+          }
+
+          var rowsOut = [];
+          var stopAt = function (rr2) { var v2 = G(rr2, c); return !bound && v2 && isLabel(v2) && !/^\d+$/.test(v2); };
+          var paired = blockTeam && (!hasSum || simulatorFinal || (binding && binding.rows === 'pair'));
+          if (!paired) {
+            // В финале до внесения результатов может быть заполнен только пилот.
+            var emptyRows = 0;
+            for (rr = r + 1; rr < rowEnd; rr++) {
+              if (stopAt(rr)) break;
+              var ok = (sumCol && G(rr, sumCol.c)) || (placeCol && G(rr, placeCol.c)) || (rankCol && G(rr, rankCol.c)) ||
+                (pilotCol && pilotOk(G(rr, pilotCol.c)));
+              if (!ok) { if (!bound && ++emptyRows >= 8) break; continue; }
+              emptyRows = 0;
+              var cells = cellsOf(rr);
+              rowsOut.push({ rowId: 'r' + rr, cells: cells, pilotsRaw: pilotCol && pilotOk(cells[pilotCol.key]) ? [cells[pilotCol.key]] : [] });
+            }
+          } else {
+            // командный: команда = ровно 2 строки шаблона (пилот 1 / пилот 2), считаем парами от заголовка.
+            // Общие для команды ячейки (место, канал, цвет, время команды) могут стоять в любой из двух строк;
+            // личные (круги, лучший круг) — у каждого пилота свои.
+            var emp = 0, raws = [];
+            for (rr = r + 1; rr < rowEnd && (bound || rr < r + 120); rr += 2) {
+              if (stopAt(rr)) break;
+              var two = rr + 1 >= rowEnd || stopAt(rr + 1) ? [rr] : [rr, rr + 1];
+              if (two.every(blockEmpty)) { if (!bound && ++emp >= 8) break; continue; }
+              emp = 0;
+              var t = { rowId: 'r' + rr, cells: {}, pilotsRaw: [], vals: {} };
+              cols.forEach(function (x) { if (x !== pilotCol) t.vals[x.key] = two.map(function (q) { return clean(G(q, x.c)); }); });
+              two.forEach(function (q) { var pv = pilotCol ? G(q, pilotCol.c) : ''; if (pilotOk(pv)) t.pilotsRaw.push(pv); });
+              raws.push(t);
+              if (stopAt(rr + 1)) break;
+            }
+            // колонка «личная», если хоть у одной команды есть значение во второй строке
+            var personal = {};
+            cols.forEach(function (x) {
+              if (x === pilotCol || x === placeCol || x.role === 'color' || x.role === 'channel') return;
+              personal[x.key] = raws.some(function (t) { var v = t.vals[x.key]; return v && v[1] && !isPlaceholder(v[1]); });
+            });
+            raws.forEach(function (t) {
+              cols.forEach(function (x) {
+                if (x === pilotCol) return;
+                var v = t.vals[x.key];
+                t.cells[x.key] = personal[x.key] ? joinPilots(v) : (v[0] || v[1] || '');
+              });
+              delete t.vals;
+              rowsOut.push(t);
+            });
+            rowsOut.forEach(function (t) { if (pilotCol) t.cells[pilotCol.key] = t.pilotsRaw.join(' | '); });
+          }
+          var id = binding ? binding.id : stage + (group ? '|' + group : '') + '|c' + c;
+          out.blocks.push({ id: id, stage: stage, group: group, col: c, row: r, columns: cols, rows: rowsOut,
+            team: bound ? Boolean(paired) : team, binding: binding });
+          c = cc; // пропускаем колонки блока
         }
-        var id = stage + (group ? '|' + group : '') + '|c' + c;
-        out.blocks.push({ id: id, stage: stage, group: group, col: c, row: r, columns: cols, rows: rowsOut, team: team });
-        c = cc; // пропускаем колонки блока
       }
     }
+    if (layout.auto !== false) readBlocks(null, null);
+    var mapped = bindings.filter(function (b) { return b !== generalBinding; });
+    var mappedAreas = mapped.map(function (b) {
+      var bound = findBoundHeader(b, false);
+      if (bound) readBlocks(bound, b);
+      return bound;
+    }).filter(Boolean);
     // имена пилотов из заездов тоже помогают распознать формат «Фамилия Имя»
     // Сортировка блоков: по этапу, затем по группе
     var order = { 'Квалификация': 0, 'Групповой этап': 1, 'Четвертьфинал': 2, 'Полуфинал': 3, 'Финал': 4, 'Заезд': 5 };
@@ -384,7 +433,14 @@
     out.blocks.forEach(function (bk) { perStage[bk.stage] = (perStage[bk.stage] || 0) + 1; });
     out.blocks.forEach(function (bk) {
       var showGroup = bk.group && !(bk.stage === 'Финал' && perStage[bk.stage] === 1);
-      bk.label = upperRu(bk.stage) + (showGroup ? ' · ГРУППА ' + bk.group :(bk.stage === 'Групповой этап' && team && bk.columns.length <= 3 ? ' · ИТОГ' : ''));
+      bk.label = bk.binding ? bk.binding.title : upperRu(bk.stage) + (showGroup ? ' · ГРУППА ' + bk.group :(bk.stage === 'Групповой этап' && team && bk.columns.length <= 3 ? ' · ИТОГ' : ''));
+    });
+    out.blocks = out.blocks.filter(function (block) {
+      if (block.binding) return true;
+      if (mapped.some(function (b) { return b.id === block.id || titleKey(b.title) === titleKey(block.label); })) return false;
+      return !mappedAreas.some(function (bound) {
+        return bound.row === block.row && bound.firstCol <= block.col && block.col < bound.colEnd;
+      });
     });
     return out;
   }
@@ -555,8 +611,9 @@
   };
 
   return {
-    VERSION: '20261204b',   // меняется при каждом выпуске (и в ?v= в html) — графика сама перезагрузится, если пульт новее
+    VERSION: '20261204c',   // меняется при каждом выпуске (и в ?v= в html) — графика сама перезагрузится, если пульт новее
     DEFAULT_CONFIG: DEFAULT_CONFIG, SHEET_CATALOG: SHEET_CATALOG, sheetFromName: sheetFromName,
+    defaultTitleLayout: defaultTitleLayout, titleRange: titleRange, titleKey: titleKey,
     sheetCsvUrl: sheetCsvUrl,
     parseCSV: parseCSV,
     parseSheet: parseSheet,

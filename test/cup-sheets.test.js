@@ -78,6 +78,50 @@ test('older roster with rating in B keeps its column C mapping', () => {
   assert.equal(pilot.time, '30,10');
 });
 
+test('settings bind two titles from the same header row and recognise a header inside a range', () => {
+  const parsed = CG.parseSheet([
+    ['', 'Место', 'Пилот', 'Цвет', '', 'ФИО', 'Регион'],
+    ['', '1', 'Иванов Иван', 'красный', '', 'Орлов Олег', 'Москва'],
+    ['', '2', 'Петров Пётр', 'синий', '', 'Лебедев Лев', 'Тула'],
+    [],
+    ['', 'Место', 'Пилот'],
+    ['', '1', 'Фёдоров Фёдор']
+  ], findSheet('330 КЗ М'), CG.DEFAULT_CONFIG.sheetId, {
+    auto: true, bindings: [
+      { id: 'rank', title: 'Отбор', range: '$B$1:$D$3', rows: 'single' },
+      { id: 'list', title: 'Пилоты по регионам', range: 'F1:G3', rows: 'single' },
+      { id: 'late', title: 'Финал', range: 'B4:C6', rows: 'single' }
+    ]
+  });
+  assert.equal(parsed.bindingErrors.length, 0);
+  assert.equal(parsed.blocks.length, 3);
+  assert.deepEqual(parsed.blocks.find(b => b.id === 'rank').rows.map(row => row.pilotsRaw), [['Иванов Иван'], ['Петров Пётр']]);
+  const regions = parsed.blocks.find(b => b.id === 'list');
+  assert.equal(regions.columns[1].role, 'region');
+  assert.equal(regions.rows[1].cells.c6, 'Тула');
+  assert.equal(parsed.blocks.find(b => b.id === 'late').rows[0].pilotsRaw[0], 'Фёдоров Фёдор');
+});
+
+test('manual ranges can replace the roster and report unrecognised headings', () => {
+  const parsed = CG.parseSheet([
+    ['№', 'ФИО', 'Регион', '', '№', 'Участник', 'Регион'],
+    ['1', 'Иванов Иван', 'Москва', '', '104', 'Орлов Олег', 'Тула'],
+    ['', '', '', '', '105', 'Лебедев Лев', 'Омск']
+  ], findSheet('330 КЗ М'), CG.DEFAULT_CONFIG.sheetId, {
+    auto: false, bindings: [
+      { id: 'roster', title: 'Общая таблица', range: 'E1:G3', rows: 'single' },
+      { id: 'broken', title: 'Финал', range: 'C1:D3' }
+    ]
+  });
+  assert.deepEqual(parsed.quali.items.map(row => row.pilotsRaw[0]), ['Орлов Олег', 'Лебедев Лев']);
+  assert.equal(parsed.quali.team, false);
+  assert.equal(parsed.blocks.length, 0);
+  assert.match(parsed.bindingErrors[0], /Финал \(C1:D3\).*нет шапки/);
+  assert.equal(CG.titleRange('A1:A1'), null);
+  assert.equal(CG.titleRange('D3:B9'), null);
+  assert.equal(CG.titleRange('$ae$886:$al$902').notation, 'AE886:AL902');
+});
+
 test('team qualifying table keeps violations after a gap in its headings', () => {
   const parsed = CG.parseSheet([
     ['', 'Квалификация 2 группа'],
