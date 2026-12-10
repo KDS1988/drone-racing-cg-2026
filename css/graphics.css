@@ -190,3 +190,49 @@ body.checker{background:#0b0f18 repeating-conic-gradient(#121826 0 25%,#0b0f18 0
 .race-director.mode-newLeader .rd-card,.race-director.mode-position .rd-card{box-shadow:0 18px 55px rgba(0,0,0,.5),0 0 38px rgba(var(--cup-blue-rgb),.42)}
 .rd-change .rd-card{animation:rdPulse .65s ease-out}
 @keyframes rdPulse{0%{transform:translateX(28px);filter:brightness(1.8)}100%{transform:none;filter:brightness(1)}}
+
+/* ------------------------------------------------------------------ */
+/* Профайлы: пилот (1 фото) и команда (2 пилота), 1440×810 по центру  */
+/* Основа — стили .start (рамка, плашка, красный тег, свип)            */
+/* ------------------------------------------------------------------ */
+.pf .pf-logo{position:absolute;right:64px;top:34px;width:200px;filter:drop-shadow(0 6px 20px var(--cup-night))}
+.pf .pf-logo .cup-logo,.pf .pf-logo img{display:block;width:100%;height:auto}
+.pf .pf-slot{position:absolute;filter:drop-shadow(0 0 16px rgba(var(--cup-blue-rgb),.5)) drop-shadow(0 16px 26px rgba(0,0,0,.5))}
+.pf .pf-card{position:absolute;inset:0;background:linear-gradient(160deg,var(--blue),var(--blue-deep));clip-path:polygon(6% 0,100% 0,94% 100%,0 100%)}
+.pf .pf-ph{position:absolute;inset:5px;overflow:hidden;clip-path:polygon(6.2% 0,100% 0,93.8% 100%,0 100%);
+  background:linear-gradient(160deg,var(--cup-violet),var(--cup-night))}
+.pf .pf-ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.pf .pf-ph.empty img{display:none}
+.pf .pf-ghost{display:none;position:absolute;inset:0;align-items:flex-end;justify-content:center}
+.pf .pf-ph.empty .pf-ghost{display:flex}
+.pf .pf-ghost svg{width:56%;opacity:.2}
+.pf .pf-lbl{font-family:var(--font-body);font-weight:600;font-size:20px;letter-spacing:.34em;text-transform:uppercase;color:var(--ink-soft);white-space:nowrap}
+.pf .pf-team{font-family:var(--font-head);font-weight:900;font-size:40px;line-height:1.1;text-transform:uppercase;white-space:nowrap;
+  color:var(--title-color);text-shadow:-3px 2px 0 var(--title-shadow);transform:skewX(-8deg);transform-origin:left center;margin-top:8px}
+.pf .pf-given{font-family:var(--font-body);font-weight:500;font-size:42px;line-height:1.1;color:#f3edfa;white-space:nowrap}
+.pf .pf-sur{font-family:var(--font-head);font-weight:900;font-size:76px;line-height:1.05;text-transform:uppercase;white-space:nowrap;
+  color:#fff;text-shadow:-4px 3px 0 var(--title-shadow);transform:skewX(-8deg);transform-origin:left center;margin-top:4px}
+/* один пилот */
+.pf-one .s1{left:96px;top:46px;width:470px;height:604px}
+.pf-one .pf-bar{position:absolute;left:78px;top:636px;width:250px;height:8px;background:var(--red);transform:skewX(var(--skew));box-shadow:0 0 14px rgba(var(--cup-red-rgb),.8)}
+.pf-one .pf-info{position:absolute;left:640px;top:268px;width:736px}
+.pf-one .pf-rule{display:block;height:5px;width:420px;margin:26px 0 30px;background:linear-gradient(90deg,var(--blue) 0 60%,var(--red) 60% 100%);
+  transform:skewX(var(--skew));transform-origin:left;box-shadow:0 0 14px rgba(var(--cup-blue-rgb),.7)}
+/* команда: два пилота */
+.pf-duo .pf-logo{width:150px;top:30px}
+.pf-duo .pf-head{position:absolute;left:64px;top:40px;width:1000px}
+.pf-duo .pf-team{font-size:46px}
+.pf-duo .pf-slot{top:168px;width:540px;height:360px}
+.pf-duo .s1{left:120px}
+.pf-duo .s2{left:780px}
+.pf-duo .pf-mid{position:absolute;left:708px;top:168px;width:24px;height:360px}
+.pf-duo .pf-mid::before,.pf-duo .pf-mid::after{content:'';position:absolute;top:0;bottom:0;width:8px;transform:skewX(var(--skew))}
+.pf-duo .pf-mid::before{left:0;background:var(--blue);box-shadow:0 0 14px rgba(var(--cup-blue-rgb),.8)}
+.pf-duo .pf-mid::after{left:14px;background:var(--red);box-shadow:0 0 14px rgba(var(--cup-red-rgb),.8)}
+.pf-duo .pf-cap{position:absolute;top:540px;width:540px;min-height:98px;padding:9px 34px 12px;z-index:0}
+.pf-duo .pf-cap::before{content:'';position:absolute;inset:0;transform:skewX(var(--skew));background:var(--plate);box-shadow:0 10px 26px rgba(0,0,0,.4);z-index:-1}
+.pf-duo .pf-cap::after{content:'';position:absolute;left:14px;bottom:0;width:120px;height:4px;transform:skewX(var(--skew));background:var(--red);box-shadow:0 0 12px rgba(var(--cup-red-rgb),.8)}
+.pf-duo .c1{left:120px}
+.pf-duo .c2{left:780px}
+.pf-duo .pf-given{font-size:26px}
+.pf-duo .pf-sur{font-size:40px;margin-top:2px}

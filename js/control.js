@@ -20,6 +20,10 @@
     config: clone(CG.DEFAULT_CONFIG),
     start: { tag: '', line1: CG.DEFAULT_CONFIG.eventTitle, line2: 'Личный и командный зачёт' },
     geo: { city: 'Город', date: 'Дата проведения' },
+    profile: {
+      one: { tag: 'Профайл пилота', team: '', name: 'Имя ФАМИЛИЯ', photo: '', z: 100, x: 50, y: 20, plate1: CG.DEFAULT_CONFIG.eventTitle, plate2: 'Личный зачёт' },
+      duo: { tag: 'Команда', team: '', name1: 'Имя ФАМИЛИЯ', photo1: '', z1: 100, x1: 50, y1: 20, name2: 'Имя ФАМИЛИЯ', photo2: '', z2: 100, x2: 50, y2: 20, plate1: CG.DEFAULT_CONFIG.eventTitle, plate2: 'Командный зачёт' }
+    },
     lowers: [
       { name: 'Имя ФАМИЛИЯ', role: 'Главный судья соревнований' },
       { name: 'Имя ФАМИЛИЯ', role: 'Представитель Федерации гонок дронов России' }
@@ -60,6 +64,9 @@
     if (!saved) store.config.sheets.push(clone(d));
     else if (migrateBook) saved.gid = d.gid;
   });
+  store.profile = store.profile || {};
+  store.profile.one = Object.assign(clone(DEFAULT_STORE.profile.one), store.profile.one || {});
+  store.profile.duo = Object.assign(clone(DEFAULT_STORE.profile.duo), store.profile.duo || {});
   if (!store.collapsed) store.collapsed = {};
   if (!store.logos || !Array.isArray(store.logos.items)) store.logos = { items: [], interval: 5, plate: 'white' };
   store.director = Object.assign({ enabled: true, changeSeconds: 5 }, store.director || {});
@@ -388,7 +395,9 @@
     var items = [
       { id: 'start', type: 'start', layer: 'center', label: 'Стартовый титр', group: 'common' },
       { id: 'geo', type: 'geo', layer: 'bottom', label: 'Геотитр', group: 'common' },
-      { id: 'logos', type: 'logos', layer: 'corner', label: 'Карусель логотипов', group: 'common', count: (store.logos.items || []).length }
+      { id: 'logos', type: 'logos', layer: 'corner', label: 'Карусель логотипов', group: 'common', count: (store.logos.items || []).length },
+      { id: 'pilot', type: 'pilot', layer: 'center', label: 'Профайл пилота', group: 'profiles' },
+      { id: 'duo', type: 'duo', layer: 'center', label: 'Профайл команды (2 пилота)', group: 'profiles' }
     ];
     store.lowers.forEach(function (l, i) {
       items.push({ id: 'lower:' + i, type: 'lower', layer: 'bottom', label: 'Подпись: ' + (l.name || '—'), group: 'lowers', idx: i });
@@ -557,6 +566,8 @@
     if (!item) return null;
     if (item.type === 'start') return clone(store.start);
     if (item.type === 'geo') return clone(store.geo);
+    if (item.type === 'pilot') return clone(store.profile.one);
+    if (item.type === 'duo') return clone(store.profile.duo);
     if (item.type === 'lower') return clone(store.lowers[item.idx] || {});
     if (item.type === 'logos') return { items: (store.logos.items || []).map(function (l) { return { src: l.src, scale: (l.scale || 100) / 100 }; }), interval: +store.logos.interval || 5, plate: store.logos.plate || 'white' };
     if (item.type === 'table') return tablePayload(item);
@@ -712,7 +723,7 @@
   function renderList() {
     ITEMS = catalog();
     var html = '';
-    var groups = [{ k: 'common', t: 'Общие' }, { k: 'lowers', t: 'Нижние подписи' }].concat(
+    var groups = [{ k: 'common', t: 'Общие' }, { k: 'profiles', t: 'Профайлы' }, { k: 'lowers', t: 'Нижние подписи' }].concat(
       cfg.source === 'raceApi' ? [{ k: 'race', t: 'Живая гонка' }] : activeSheets().map(function (s) {
         return { k: s.key, t: sheetGroupTitle(s), sheet: true };
       })
@@ -792,6 +803,8 @@
         field('Строка 2', 'line2', store.start.line2) + '</div>' +
         '<div class="hint">Пустая плашка скрывается. Текст редактируется «на лету», в том числе в эфире.</div>';
       bindFields(ed, store.start);
+    } else if (item.type === 'pilot' || item.type === 'duo') {
+      renderProfileEditor(ed, item.type === 'duo');
     } else if (item.type === 'geo') {
       ed.innerHTML = '<h3>Геотитр <small>650×100, внизу слева</small></h3><div class="fields">' +
         field('Город', 'city', store.geo.city) + field('Дата', 'date', store.geo.date) + '</div>';
@@ -799,6 +812,85 @@
     } else if (item.type === 'logos') { retrimOld(); renderLogosEditor(ed); }
     else if (item.type === 'table') renderTableEditor(ed, item);
     renderOnAir();
+  }
+
+  /* =================================================================== */
+  /* Профайлы пилота / команды: тексты и ручная загрузка фото            */
+  /* =================================================================== */
+  var PHOTO_MAX = 1100;   // длинная сторона фото после сжатия, px
+  /** сжать фото в JPEG (прозрачные места заливаются фоном титра) */
+  function photoFromFile(file) {
+    return new Promise(function (res, rej) {
+      var fr = new FileReader();
+      fr.onerror = function () { rej(new Error('не удалось прочитать файл: ' + file.name)); };
+      fr.onload = function () {
+        var img = new Image();
+        img.onerror = function () { rej(new Error('не картинка: ' + file.name)); };
+        img.onload = function () {
+          var k = Math.min(1, PHOTO_MAX / Math.max(img.naturalWidth, img.naturalHeight));
+          var cv = document.createElement('canvas');
+          cv.width = Math.max(1, Math.round(img.naturalWidth * k)); cv.height = Math.max(1, Math.round(img.naturalHeight * k));
+          var cx = cv.getContext('2d'); cx.imageSmoothingQuality = 'high';
+          cx.fillStyle = '#1c142e'; cx.fillRect(0, 0, cv.width, cv.height);
+          cx.drawImage(img, 0, 0, cv.width, cv.height);
+          res(cv.toDataURL('image/jpeg', 0.86));
+        };
+        img.src = fr.result;
+      };
+      fr.readAsDataURL(file);
+    });
+  }
+  function photoThumbStyle(o, n) {
+    var x = o['x' + n], y = o['y' + n], z = +o['z' + n] || 100;
+    x = (x === '' || x == null) ? 50 : x; y = (y === '' || y == null) ? 20 : y;
+    return 'object-position:' + x + '% ' + y + '%;transform-origin:' + x + '% ' + y + '%;transform:scale(' + (z / 100) + ')';
+  }
+  function photoBlock(o, n, label, duo) {
+    var src = o[n === '' ? 'photo' : 'photo' + n];
+    return '<div class="pfph' + (duo ? ' wide' : '') + '" data-n="' + n + '">' +
+      '<div class="pfthumb">' + (src ? '<img src="' + src + '" alt="" style="' + photoThumbStyle(o, n) + '">' : '<span>нет фото</span>') + '</div>' +
+      '<div class="pfctl"><b>' + esc(label) + '</b>' +
+      '<div class="row"><label class="btn file">' + (src ? 'Заменить фото' : 'Загрузить фото') + '<input type="file" accept="image/*" hidden data-pfup="' + n + '"></label>' +
+      (src ? '<button class="btn sm danger" data-pfdel="' + n + '">Убрать</button>' : '') + '</div>' +
+      '<div class="pfsl"><span class="lbl">Масштаб</span><input type="range" min="100" max="300" step="5" data-pfk="z" value="' + esc(o['z' + n] || 100) + '"></div>' +
+      '<div class="pfsl"><span class="lbl">Влево · вправо</span><input type="range" min="0" max="100" step="1" data-pfk="x" value="' + esc(o['x' + n] == null || o['x' + n] === '' ? 50 : o['x' + n]) + '"></div>' +
+      '<div class="pfsl"><span class="lbl">Вверх · вниз</span><input type="range" min="0" max="100" step="1" data-pfk="y" value="' + esc(o['y' + n] == null || o['y' + n] === '' ? 20 : o['y' + n]) + '"></div>' +
+      '</div></div>';
+  }
+  function renderProfileEditor(ed, duo) {
+    var o = duo ? store.profile.duo : store.profile.one;
+    var html = '<h3>' + (duo ? 'Профайл команды · 2 пилота' : 'Профайл пилота') + ' <small>1440×810 по центру · как стартовый титр</small></h3><div class="fields">' +
+      field('Плашка (красная)', 'tag', o.tag, duo ? 'Команда' : 'Профайл пилота') +
+      field('Название команды', 'team', o.team, 'Название команды') +
+      (duo ? field('Пилот 1 — Имя ФАМИЛИЯ', 'name1', o.name1) + field('Пилот 2 — Имя ФАМИЛИЯ', 'name2', o.name2) : field('Пилот — Имя ФАМИЛИЯ', 'name', o.name)) +
+      field('Плашка: строка 1', 'plate1', o.plate1) + field('Плашка: строка 2', 'plate2', o.plate2) + '</div>' +
+      '<div class="pfphotos">' + (duo ? photoBlock(o, '1', 'Фото пилота 1', true) + photoBlock(o, '2', 'Фото пилота 2', true) : photoBlock(o, '', 'Фото пилота', false)) + '</div>' +
+      '<div class="hint">Фамилия, набранная ЗАГЛАВНЫМИ, выводится крупно (если заглавных нет — фамилией считается последнее слово). Фото сжимается автоматически и хранится в этом браузере вместе с настройками, попадает в резервную копию (.json). ' +
+      'Масштаб и положение подгоняют кадр под рамку; изменения сразу видны в превью и в эфире.</div>';
+    ed.innerHTML = html;
+    bindFields(ed, o);
+    var changed = function () { save(); refreshOnAir(); updatePreview(false); };
+    $$('.pfph', ed).forEach(function (box) {
+      var n = box.dataset.n, pk = 'photo' + n;
+      var up = $('[data-pfup]', box);
+      up.onchange = function () {
+        var f = this.files && this.files[0]; if (!f) return;
+        photoFromFile(f).then(function (src) {
+          o[pk] = src; o['z' + n] = 100; o['x' + n] = 50; o['y' + n] = 20;
+          try { localStorage.setItem(LS_KEY, JSON.stringify(store)); } catch (e) { toast('Фото показывается, но не сохранилось в браузере (мало места) — возьмите файл поменьше', true); }
+          refreshOnAir(); updatePreview(false); renderEditor();
+        }).catch(function (e) { toast(e.message, true); });
+      };
+      var del = $('[data-pfdel]', box);
+      if (del) del.onclick = function () { o[pk] = ''; changed(); renderEditor(); };
+      $$('[data-pfk]', box).forEach(function (r) {
+        r.oninput = function () {
+          o[r.dataset.pfk + n] = +r.value;
+          var im = $('.pfthumb img', box); if (im) im.setAttribute('style', photoThumbStyle(o, n));
+          changed();
+        };
+      });
+    });
   }
   function bindFields(ed, obj) {
     $$('input[data-f]', ed).forEach(function (inp) {

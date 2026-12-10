@@ -587,7 +587,101 @@
   };
   RaceDirectorGfx.prototype.destroy = function () { this.root.remove(); };
 
-  var TYPES = { start: StartGfx, geo: GeoGfx, lower: LowerGfx, table: TableGfx, logos: LogosGfx, raceDirector: RaceDirectorGfx };
+  /* =================================================================== */
+  /* Профайлы: пилот (1 фото) и команда (2 пилота) — размер как у        */
+  /* стартового титра, 1440×810 по центру                                */
+  /* =================================================================== */
+  var PERSON_SVG = '<svg viewBox="0 0 120 140" fill="#c9bcdb"><circle cx="60" cy="38" r="24"/><path d="M10 140c0-34 22-56 50-56s50 22 50 56z"/></svg>';
+  function splitName(t) {
+    var w = String(t || '').trim().split(/\s+/).filter(Boolean);
+    if (!w.length) return { given: '', sur: '' };
+    var sur = w.filter(isCaps), given = w.filter(function (x) { return !isCaps(x); });
+    if (!sur.length) { sur = [w[w.length - 1]]; given = w.slice(0, -1); }
+    return { given: given.join(' '), sur: sur.join(' ') };
+  }
+  function setPhoto(slot, src, z, x, y) {
+    var box = slot.querySelector('.pf-ph'), img = box.querySelector('img');
+    box.classList.toggle('empty', !src);
+    if (!src) { img.removeAttribute('src'); return; }
+    if (img.getAttribute('src') !== src) img.src = src;
+    x = (x === '' || x == null || isNaN(+x)) ? 50 : +x;
+    y = (y === '' || y == null || isNaN(+y)) ? 20 : +y;
+    img.style.objectPosition = x + '% ' + y + '%';
+    img.style.transformOrigin = x + '% ' + y + '%';
+    img.style.transform = 'scale(' + ((+z || 100) / 100) + ')';
+  }
+  var PF_SLOT = '<div class="pf-card"><div class="pf-ph empty"><img alt=""><div class="pf-ghost">' + PERSON_SVG + '</div></div></div>';
+  var PF_PLATE = '<div class="plate"><div class="tag"></div><div class="txt"><div class="l1"></div><div class="l2"></div></div></div><div class="sweep"></div>';
+  function ProfileGfx(parent, item, duo) {
+    this.duo = !!duo;
+    this.root = h('div', 'start pf ' + (duo ? 'pf-duo' : 'pf-one'));
+    this.root.innerHTML = '<div class="frame"><div class="kv"></div><div class="pf-logo">' + (duo ? '<img src="assets/cup/mark.svg" alt="">' : CUP_LOGO) + '</div>' + (duo ?
+      '<div class="pf-head"><div class="pf-lbl">Команда</div><div class="pf-team"></div></div>' +
+      '<div class="pf-slot s1">' + PF_SLOT + '</div><div class="pf-slot s2">' + PF_SLOT + '</div><i class="pf-mid"></i>' +
+      '<div class="pf-cap c1"><div class="pf-given"></div><div class="pf-sur"></div></div>' +
+      '<div class="pf-cap c2"><div class="pf-given"></div><div class="pf-sur"></div></div>' :
+      '<div class="pf-slot s1">' + PF_SLOT + '</div><i class="pf-bar"></i>' +
+      '<div class="pf-info"><div class="pf-lbl">Команда</div><div class="pf-team"></div><i class="pf-rule"></i><div class="pf-given"></div><div class="pf-sur"></div></div>') +
+      PF_PLATE + '</div><div class="edge"></div>';
+    parent.appendChild(this.root);
+    this.set(item.data);
+  }
+  ProfileGfx.prototype.set = function (d) {
+    d = d || {};
+    var root = this.root, q = root.querySelector.bind(root);
+    q('.tag').textContent = d.tag || '';
+    q('.tag').style.display = d.tag ? '' : 'none';
+    q('.l1').textContent = d.plate1 || '';
+    q('.l2').textContent = d.plate2 || '';
+    var team = q('.pf-team'), lbl = q('.pf-lbl');
+    team.textContent = d.team || '';
+    team.style.display = lbl.style.display = d.team ? '' : 'none';
+    var fits = [[team, 0.5], [q('.l1'), 0.55], [q('.l2'), 0.6]];
+    if (this.duo) {
+      [1, 2].forEach(function (n) {
+        var slot = root.querySelector('.s' + n), cap = root.querySelector('.c' + n), nm = splitName(d['name' + n]);
+        setPhoto(slot, d['photo' + n], d['z' + n], d['x' + n], d['y' + n]);
+        cap.querySelector('.pf-given').textContent = nm.given;
+        cap.querySelector('.pf-sur').textContent = nm.sur;
+        fits.push([cap.querySelector('.pf-given'), 0.6], [cap.querySelector('.pf-sur'), 0.5]);
+      });
+    } else {
+      var nm = splitName(d.name);
+      setPhoto(q('.s1'), d.photo, d.z, d.x, d.y);
+      q('.pf-given').textContent = nm.given;
+      q('.pf-sur').textContent = nm.sur;
+      fits.push([q('.pf-given'), 0.6], [q('.pf-sur'), 0.45]);
+    }
+    this.data = d;
+    fontsReady.then(function () { fits.forEach(function (f) { fit(f[0], f[1]); }); });
+  };
+  ProfileGfx.prototype.update = function (d) { this.set(d); return Promise.resolve(); };
+  ProfileGfx.prototype.in = function () {
+    var root = this.root, all = function (s) { return Array.prototype.slice.call(root.querySelectorAll(s)); };
+    var p = StartGfx.prototype.in.call(this);
+    all('.pf-slot').forEach(function (el, i) {
+      anim(el, [{ opacity: 0, transform: 'translateX(-70px) skewX(-6deg)' }, { opacity: 1, transform: 'none' }], { duration: 650, delay: 560 + i * 140 });
+    });
+    all('.pf-bar').forEach(function (el) {
+      anim(el, [{ opacity: 0, transform: 'skewX(-14deg) scaleX(0)', transformOrigin: 'left center' }, { opacity: 1, transform: 'skewX(-14deg) scaleX(1)', transformOrigin: 'left center' }], { duration: 500, delay: 900 });
+    });
+    all('.pf-mid').forEach(function (el) {
+      anim(el, [{ opacity: 0, transform: 'scaleY(0)', transformOrigin: 'center top' }, { opacity: 1, transform: 'scaleY(1)', transformOrigin: 'center top' }], { duration: 500, delay: 900 });
+    });
+    all('.pf-info > *,.pf-head > *').forEach(function (el, i) {
+      anim(el, [{ opacity: 0, transform: 'translateX(50px)' }, { opacity: 1, transform: 'none' }], { duration: 520, delay: 760 + i * 90 });
+    });
+    all('.pf-cap').forEach(function (el, i) {
+      anim(el, [{ opacity: 0, transform: 'translateY(24px)' }, { opacity: 1, transform: 'none' }], { duration: 520, delay: 980 + i * 140 });
+    });
+    return p;
+  };
+  ProfileGfx.prototype.out = function () { return StartGfx.prototype.out.call(this); };
+  ProfileGfx.prototype.destroy = function () { this.root.remove(); };
+  function PilotGfx(parent, item) { return new ProfileGfx(parent, item, false); }
+  function DuoGfx(parent, item) { return new ProfileGfx(parent, item, true); }
+
+  var TYPES = { start: StartGfx, pilot: PilotGfx, duo: DuoGfx, geo: GeoGfx, lower: LowerGfx, table: TableGfx, logos: LogosGfx, raceDirector: RaceDirectorGfx };
 
   /* =================================================================== */
   /* Слои: очередь анимаций, всегда применяется последнее состояние      */
