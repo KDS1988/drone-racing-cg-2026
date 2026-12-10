@@ -21,8 +21,8 @@
     start: { tag: '', line1: CG.DEFAULT_CONFIG.eventTitle, line2: 'Личный и командный зачёт' },
     geo: { city: 'Город', date: 'Дата проведения' },
     profile: {
-      one: { tag: 'Профайл пилота', team: '', name: 'Имя ФАМИЛИЯ', photo: '', z: 100, x: 50, y: 20, plate1: CG.DEFAULT_CONFIG.eventTitle, plate2: 'Личный зачёт' },
-      duo: { tag: 'Команда', team: '', name1: 'Имя ФАМИЛИЯ', photo1: '', z1: 100, x1: 50, y1: 20, name2: 'Имя ФАМИЛИЯ', photo2: '', z2: 100, x2: 50, y2: 20, plate1: CG.DEFAULT_CONFIG.eventTitle, plate2: 'Командный зачёт' }
+      one: { size: 'std', tag: 'Профайл пилота', team: '', name: 'Имя ФАМИЛИЯ', photo: '', z: 100, x: 50, y: 20, plate1: CG.DEFAULT_CONFIG.eventTitle, plate2: 'Личный зачёт' },
+      duo: { size: 'std', tag: 'Команда', team: '', name1: 'Имя ФАМИЛИЯ', photo1: '', z1: 100, x1: 50, y1: 20, name2: 'Имя ФАМИЛИЯ', photo2: '', z2: 100, x2: 50, y2: 20, plate1: CG.DEFAULT_CONFIG.eventTitle, plate2: 'Командный зачёт' }
     },
     lowers: [
       { name: 'Имя ФАМИЛИЯ', role: 'Главный судья соревнований' },
@@ -859,17 +859,20 @@
   }
   function renderProfileEditor(ed, duo) {
     var o = duo ? store.profile.duo : store.profile.one;
-    var html = '<h3>' + (duo ? 'Профайл команды · 2 пилота' : 'Профайл пилота') + ' <small>1440×810 по центру · как стартовый титр</small></h3><div class="fields">' +
+    var sizeSel = '<label>Размер титра<select id="pfSize"><option value="std"' + (o.size !== 'full' ? ' selected' : '') + '>Как стартовый — 1440×810 по центру</option>' +
+      '<option value="full"' + (o.size === 'full' ? ' selected' : '') + '>На весь экран — 1920×1080</option></select></label>';
+    var html = '<h3>' + (duo ? 'Профайл команды · 2 пилота' : 'Профайл пилота') + ' <small>' + (o.size === 'full' ? '1920×1080 на весь экран' : '1440×810 по центру · как стартовый титр') + '</small></h3><div class="fields">' + sizeSel +
       field('Плашка (красная)', 'tag', o.tag, duo ? 'Команда' : 'Профайл пилота') +
       field('Название команды', 'team', o.team, 'Название команды') +
       (duo ? field('Пилот 1 — Имя ФАМИЛИЯ', 'name1', o.name1) + field('Пилот 2 — Имя ФАМИЛИЯ', 'name2', o.name2) : field('Пилот — Имя ФАМИЛИЯ', 'name', o.name)) +
       field('Плашка: строка 1', 'plate1', o.plate1) + field('Плашка: строка 2', 'plate2', o.plate2) + '</div>' +
       '<div class="pfphotos">' + (duo ? photoBlock(o, '1', 'Фото пилота 1', true) + photoBlock(o, '2', 'Фото пилота 2', true) : photoBlock(o, '', 'Фото пилота', false)) + '</div>' +
-      '<div class="hint">Фамилия, набранная ЗАГЛАВНЫМИ, выводится крупно (если заглавных нет — фамилией считается последнее слово). Фото сжимается автоматически и хранится в этом браузере вместе с настройками, попадает в резервную копию (.json). ' +
+      '<div class="hint">Слово «Команда» на красной плашке скрывается само, когда заполнено название команды (свой текст плашки остаётся). Фамилия, набранная ЗАГЛАВНЫМИ, выводится крупно (если заглавных нет — фамилией считается последнее слово). Фото сжимается автоматически и хранится в этом браузере вместе с настройками, попадает в резервную копию (.json). ' +
       'Масштаб и положение подгоняют кадр под рамку; изменения сразу видны в превью и в эфире.</div>';
     ed.innerHTML = html;
     bindFields(ed, o);
     var changed = function () { save(); refreshOnAir(); updatePreview(false); };
+    $('#pfSize', ed).onchange = function () { o.size = this.value; changed(); renderEditor(); };
     $$('.pfph', ed).forEach(function (box) {
       var n = box.dataset.n, pk = 'photo' + n;
       var up = $('[data-pfup]', box);

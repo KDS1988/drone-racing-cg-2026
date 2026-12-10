@@ -58,10 +58,9 @@
     while (el.scrollWidth > el.clientWidth + 1 && fs > min && guard--) { fs -= 1; el.style.fontSize = fs + 'px'; }
   }
   // заранее грузим все начертания, которые используются в титрах, — иначе первая таблица меряется запасным шрифтом
-  var fontsReady = (document.fonts && document.fonts.load) ? Promise.all(
-    ['500', '600', '700', '800'].map(function (w) { return document.fonts.load(w + ' 20px Montserrat', 'АБВ abc 0123|'); })
-      .concat(document.fonts.load('900 20px Bounded', 'КУБОК РОССИИ 2026'))
-  ).then(function () { return document.fonts.ready; }, function () {}) : Promise.resolve();
+  var fontsReady = (document.fonts && document.fonts.load) ? Promise.all([
+    document.fonts.load('900 20px Bounded', 'КУБОК РОССИИ 2026 абв abc 0123|·')
+  ]).then(function () { return document.fonts.ready; }, function () {}) : Promise.resolve();
 
   var GEO_SVG = '<svg viewBox="0 0 24 24" fill="none"><path d="M12 22s7-6.1 7-12a7 7 0 1 0-14 0c0 5.9 7 12 7 12z" fill="#fff"/><circle cx="12" cy="10" r="2.8" style="fill:var(--blue-deep)"/></svg>';
   var CUP_LOGO = '<div class="cup-logo"><img src="assets/cup/logo.svg" alt="Гонки дронов · Кубок России 2026"></div>';
@@ -100,7 +99,7 @@
       { opacity: 1, offset: .35, textShadow: '6px 0 0 var(--blue), -6px 0 0 var(--red)' },
       { opacity: .6, offset: .55 },
       { opacity: 1, transform: 'skewX(-8deg) translateX(0)', textShadow: '-4px 3px 0 ' + cssVar('--title-shadow', '#43a0d9') }], { duration: 650, delay: 780 });
-    anim(q('.l2'), [{ opacity: 0, letterSpacing: '.8em' }, { opacity: 1, letterSpacing: '.34em' }], { duration: 600, delay: 900 });
+    anim(q('.l2'), [{ opacity: 0, letterSpacing: '.5em' }, { opacity: 1, letterSpacing: '.14em' }], { duration: 600, delay: 900 });
     return anim(q('.sweep'), [{ left: '-300px' }, { left: '1500px' }], { duration: 900, delay: 900, easing: 'ease-in-out' });
   };
   StartGfx.prototype.out = function () {
@@ -616,12 +615,12 @@
     this.duo = !!duo;
     this.root = h('div', 'start pf ' + (duo ? 'pf-duo' : 'pf-one'));
     this.root.innerHTML = '<div class="frame"><div class="kv"></div><div class="pf-logo">' + (duo ? '<img src="assets/cup/mark.svg" alt="">' : CUP_LOGO) + '</div>' + (duo ?
-      '<div class="pf-head"><div class="pf-lbl">Команда</div><div class="pf-team"></div></div>' +
+      '<div class="pf-head"><div class="pf-team"></div></div>' +
       '<div class="pf-slot s1">' + PF_SLOT + '</div><div class="pf-slot s2">' + PF_SLOT + '</div><i class="pf-mid"></i>' +
       '<div class="pf-cap c1"><div class="pf-given"></div><div class="pf-sur"></div></div>' +
       '<div class="pf-cap c2"><div class="pf-given"></div><div class="pf-sur"></div></div>' :
       '<div class="pf-slot s1">' + PF_SLOT + '</div><i class="pf-bar"></i>' +
-      '<div class="pf-info"><div class="pf-lbl">Команда</div><div class="pf-team"></div><i class="pf-rule"></i><div class="pf-given"></div><div class="pf-sur"></div></div>') +
+      '<div class="pf-info"><div class="pf-team"></div><i class="pf-rule"></i><div class="pf-given"></div><div class="pf-sur"></div></div>') +
       PF_PLATE + '</div><div class="edge"></div>';
     parent.appendChild(this.root);
     this.set(item.data);
@@ -629,13 +628,17 @@
   ProfileGfx.prototype.set = function (d) {
     d = d || {};
     var root = this.root, q = root.querySelector.bind(root);
-    q('.tag').textContent = d.tag || '';
-    q('.tag').style.display = d.tag ? '' : 'none';
+    // слово «Команда» на красной плашке не нужно, когда название команды заполнено (свой текст плашки остаётся)
+    var tagText = (d.tag || '').trim();
+    if (d.team && /^команда$/i.test(tagText)) tagText = '';
+    q('.tag').textContent = tagText;
+    q('.tag').style.display = tagText ? '' : 'none';
     q('.l1').textContent = d.plate1 || '';
     q('.l2').textContent = d.plate2 || '';
-    var team = q('.pf-team'), lbl = q('.pf-lbl');
+    root.classList.toggle('pf-full', d.size === 'full');
+    var team = q('.pf-team');
     team.textContent = d.team || '';
-    team.style.display = lbl.style.display = d.team ? '' : 'none';
+    team.style.display = d.team ? '' : 'none';
     var fits = [[team, 0.5], [q('.l1'), 0.55], [q('.l2'), 0.6]];
     if (this.duo) {
       [1, 2].forEach(function (n) {
