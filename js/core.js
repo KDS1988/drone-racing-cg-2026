@@ -588,9 +588,14 @@
     } catch (e) {}
     this.onStatus('local', true);
   };
-  Bus.prototype.send = function (st) {
+  Bus.prototype.send = function (st, partial) {
     if (this.mode === 'firebase') {
       var self = this, last = this._sent || {}, diff = {}, cur = {};
+      if (partial) {
+        return fetch(this.fbRef, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(st) })
+          .then(function (r) { if (!r.ok) self.onStatus('firebase', false, 'запись запрещена (HTTP ' + r.status + ')'); return r.ok; })
+          .catch(function () { self.onStatus('firebase', false); return false; });
+      }
       Object.keys(st).concat(Object.keys(last)).forEach(function (k) {
         var j = JSON.stringify(st[k] == null ? null : st[k]);
         cur[k] = j;

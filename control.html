@@ -97,7 +97,7 @@
     <label>Адрес Firebase Realtime Database<input id="sFbUrl" spellcheck="false" placeholder="https://…-default-rtdb.europe-west1.firebasedatabase.app"></label>
     <label>Ссылка для vMix (Web Browser input, 1920×1080)
       <div class="row" style="margin:0"><input id="sVmixUrl" readonly style="flex:1"><button class="btn" id="sCopy" type="button">Копировать</button></div></label>
-    <p class="hint">В облачном режиме пульт и графику можно открывать с GitHub Pages с любых компьютеров с интернетом. Ключ комнаты — секрет: без него к титрам не подключиться.</p>
+    <p class="hint">Пульты с одним адресом Firebase и ключом комнаты видят общие профайлы с фотографиями. Передавайте ключ только операторам этой комнаты.</p>
     <h3>Live API гонки дронов</h3>
     <div class="grid2">
       <label>Адрес JSON API<input id="sRaceApiUrl" spellcheck="false" value="https://sf.fgdrrace.ru/api"></label>
@@ -121,8 +121,9 @@
   </div>
 </div>
 
-<script src="js/core.js?v=20261212a"></script>
+<script src="js/core.js?v=20261212d"></script>
 <script src="js/race.js?v=20261212a"></script>
-<script src="js/control.js?v=20261212c"></script>
+<script src="js/room-profiles.js?v=20261212d"></script>
+<script src="js/control.js?v=20261212d"></script>
 </body>
 </html>
