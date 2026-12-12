@@ -1756,9 +1756,16 @@
     var sheetId = settingsBookId();
     var raceApiUrl = $('#sRaceApiUrl').value.trim() || CG.DEFAULT_CONFIG.raceApiUrl;
     var fbUrl = CG.normFbUrl($('#sFbUrl').value);
+    var transport = $('#sTransport').value;
+    var room = CG.normRoom($('#sRoom').value) || cfg.room;
+    var connectionChanged = transport !== cfg.transport || fbUrl !== cfg.fbUrl || room !== cfg.room;
     if (!/^[\w-]+$/.test(sheetId)) { toast('Укажите корректный ID Google-таблицы', true); return; }
     if (!/^https?:\/\//i.test(raceApiUrl)) { toast('Укажите корректный URL API', true); return; }
-    if ($('#sTransport').value === 'firebase' && !fbUrl) { toast('Укажите адрес Firebase', true); return; }
+    if (transport === 'firebase' && !fbUrl) { toast('Укажите адрес Firebase', true); return; }
+    if (connectionChanged && roomProfiles && roomProfiles.busy()) {
+      toast('Дождитесь сохранения профайлов перед сменой комнаты', true);
+      return;
+    }
     var titleError = validateTitleSettings();
     if (titleError) { toast(titleError, true); return; }
     var workbookChanged = cfg.sheetId !== sheetId;
@@ -1797,12 +1804,17 @@
     });
     if (clearChangedSheetTitle()) { sendState('center'); setupFlip(); }
     renderList(); renderEditor();
-    var prevT = cfg.transport + '|' + cfg.fbUrl + '|' + cfg.room;
-    cfg.transport = $('#sTransport').value;
+    cfg.transport = transport;
     cfg.fbUrl = fbUrl;
-    cfg.room = CG.normRoom($('#sRoom').value) || cfg.room;
-    save(); modal.hidden = true;
-    if (prevT !== cfg.transport + '|' + cfg.fbUrl + '|' + cfg.room) { setTimeout(function () { location.reload(); }, 300); return; }
+    cfg.room = room;
+    modal.hidden = true;
+    if (connectionChanged) {
+      clearTimeout(saveTimer);
+      try { writeSettings(store); } catch (e) { toast('Не удалось сохранить подключение в браузере', true); return; }
+      location.reload();
+      return;
+    }
+    save();
     if (cfg.source === 'raceApi' && RACE.data) updateDirector(RACE.data, null);
     else if (state.race && canRefreshLayer(state.race)) { state.race = null; sendState('race'); }
     renderDirectorStatus();
