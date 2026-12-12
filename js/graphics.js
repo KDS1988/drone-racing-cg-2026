@@ -616,11 +616,13 @@
     this.root = h('div', 'start pf ' + (duo ? 'pf-duo' : 'pf-one'));
     this.root.innerHTML = '<div class="frame"><div class="kv"></div><div class="pf-logo">' + (duo ? '<img src="assets/cup/mark.svg" alt="">' : CUP_LOGO) + '</div>' + (duo ?
       '<div class="pf-head"><div class="pf-team"></div></div>' +
+      '<i class="pf-stage st1"></i><i class="pf-stage st2"></i>' +
       '<div class="pf-slot s1">' + PF_SLOT + '</div><div class="pf-slot s2">' + PF_SLOT + '</div><i class="pf-mid"></i>' +
-      '<div class="pf-cap c1"><div class="pf-given"></div><div class="pf-sur"></div></div>' +
-      '<div class="pf-cap c2"><div class="pf-given"></div><div class="pf-sur"></div></div>' :
+      '<div class="pf-cap c1"><div class="pf-given"></div><div class="pf-sur"></div><div class="pf-extra"></div></div>' +
+      '<div class="pf-cap c2"><div class="pf-given"></div><div class="pf-sur"></div><div class="pf-extra"></div></div>' :
+      '<div class="pf-ghostname"></div><i class="pf-stage st1"></i>' +
       '<div class="pf-slot s1">' + PF_SLOT + '</div><i class="pf-bar"></i>' +
-      '<div class="pf-info"><div class="pf-team"></div><i class="pf-rule"></i><div class="pf-given"></div><div class="pf-sur"></div></div>') +
+      '<div class="pf-info"><div class="pf-team"></div><i class="pf-rule"></i><div class="pf-given"></div><div class="pf-sur"></div><div class="pf-extra"></div></div>') +
       PF_PLATE + '</div><div class="edge"></div>';
     parent.appendChild(this.root);
     this.set(item.data);
@@ -636,6 +638,7 @@
     q('.l1').textContent = d.plate1 || '';
     q('.l2').textContent = d.plate2 || '';
     root.classList.toggle('pf-full', d.size === 'full');
+    root.classList.toggle('pf-cut', d.look !== 'frame');   // по умолчанию — «вырез» (фото без фона)
     var team = q('.pf-team');
     team.textContent = d.team || '';
     team.style.display = d.team ? '' : 'none';
@@ -646,14 +649,17 @@
         setPhoto(slot, d['photo' + n], d['z' + n], d['x' + n], d['y' + n]);
         cap.querySelector('.pf-given').textContent = nm.given;
         cap.querySelector('.pf-sur').textContent = nm.sur;
-        fits.push([cap.querySelector('.pf-given'), 0.6], [cap.querySelector('.pf-sur'), 0.5]);
+        var ex = cap.querySelector('.pf-extra'); ex.textContent = d['extra' + n] || ''; ex.style.display = d['extra' + n] ? '' : 'none';
+        fits.push([cap.querySelector('.pf-given'), 0.6], [cap.querySelector('.pf-sur'), 0.5], [ex, 0.6]);
       });
     } else {
       var nm = splitName(d.name);
       setPhoto(q('.s1'), d.photo, d.z, d.x, d.y);
       q('.pf-given').textContent = nm.given;
       q('.pf-sur').textContent = nm.sur;
-      fits.push([q('.pf-given'), 0.6], [q('.pf-sur'), 0.45]);
+      q('.pf-ghostname').textContent = nm.sur;
+      var ex1 = q('.pf-extra'); ex1.textContent = d.extra || ''; ex1.style.display = d.extra ? '' : 'none';
+      fits.push([q('.pf-given'), 0.6], [q('.pf-sur'), 0.45], [q('.pf-ghostname'), 0.35], [ex1, 0.6]);
     }
     this.data = d;
     fontsReady.then(function () { fits.forEach(function (f) { fit(f[0], f[1]); }); });
@@ -662,8 +668,15 @@
   ProfileGfx.prototype.in = function () {
     var root = this.root, all = function (s) { return Array.prototype.slice.call(root.querySelectorAll(s)); };
     var p = StartGfx.prototype.in.call(this);
+    var cut = root.classList.contains('pf-cut');
+    all('.pf-stage').forEach(function (el, i) {
+      anim(el, [{ opacity: 0, transform: 'skewX(var(--skew)) translateX(-140px)' }, { opacity: 1, transform: 'skewX(var(--skew))' }], { duration: 650, delay: 380 + i * 120 });
+    });
+    all('.pf-ghostname').forEach(function (el) {
+      anim(el, [{ opacity: 0, transform: 'skewX(-8deg) translateX(90px)' }, { opacity: 1, transform: 'skewX(-8deg)' }], { duration: 800, delay: 800 });
+    });
     all('.pf-slot').forEach(function (el, i) {
-      anim(el, [{ opacity: 0, transform: 'translateX(-70px) skewX(-6deg)' }, { opacity: 1, transform: 'none' }], { duration: 650, delay: 560 + i * 140 });
+      anim(el, [{ opacity: 0, transform: cut ? 'translateX(-90px)' : 'translateX(-70px) skewX(-6deg)' }, { opacity: 1, transform: 'none' }], { duration: 650, delay: 560 + i * 140 });
     });
     all('.pf-bar').forEach(function (el) {
       anim(el, [{ opacity: 0, transform: 'skewX(-14deg) scaleX(0)', transformOrigin: 'left center' }, { opacity: 1, transform: 'skewX(-14deg) scaleX(1)', transformOrigin: 'left center' }], { duration: 500, delay: 900 });

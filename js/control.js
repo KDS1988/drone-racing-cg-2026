@@ -21,8 +21,8 @@
     start: { tag: '', line1: CG.DEFAULT_CONFIG.eventTitle, line2: 'Личный и командный зачёт' },
     geo: { city: 'Город', date: 'Дата проведения' },
     profile: {
-      one: { size: 'std', tag: 'Профайл пилота', team: '', name: 'Имя ФАМИЛИЯ', photo: '', z: 100, x: 50, y: 20, plate1: CG.DEFAULT_CONFIG.eventTitle, plate2: 'Личный зачёт' },
-      duo: { size: 'std', tag: 'Команда', team: '', name1: 'Имя ФАМИЛИЯ', photo1: '', z1: 100, x1: 50, y1: 20, name2: 'Имя ФАМИЛИЯ', photo2: '', z2: 100, x2: 50, y2: 20, plate1: CG.DEFAULT_CONFIG.eventTitle, plate2: 'Командный зачёт' }
+      one: { size: 'std', look: 'cut', extra: '', tag: 'Профайл пилота', team: '', name: 'Имя ФАМИЛИЯ', photo: '', z: 100, x: 50, y: 20, plate1: CG.DEFAULT_CONFIG.eventTitle, plate2: 'Личный зачёт' },
+      duo: { size: 'std', look: 'cut', extra1: '', extra2: '', tag: 'Команда', team: '', name1: 'Имя ФАМИЛИЯ', photo1: '', z1: 100, x1: 50, y1: 20, name2: 'Имя ФАМИЛИЯ', photo2: '', z2: 100, x2: 50, y2: 20, plate1: CG.DEFAULT_CONFIG.eventTitle, plate2: 'Командный зачёт' }
     },
     lowers: [
       { name: 'Имя ФАМИЛИЯ', role: 'Главный судья соревнований' },
@@ -817,8 +817,10 @@
   /* =================================================================== */
   /* Профайлы пилота / команды: тексты и ручная загрузка фото            */
   /* =================================================================== */
-  var PHOTO_MAX = 1100;   // длинная сторона фото после сжатия, px
-  /** сжать фото в JPEG (прозрачные места заливаются фоном титра) */
+  var PHOTO_MAX = 1100;        // длинная сторона обычного фото (JPEG), px
+  var PHOTO_MAX_CUT = 1300;    // длинная сторона фото без фона (WebP/PNG), px
+  var PHOTO_MAX_CHARS = 1400000; // потолок размера одного фото (знаков data-URL)
+  /** сжать фото: с прозрачным фоном — WebP (или PNG), без — JPEG */
   function photoFromFile(file) {
     return new Promise(function (res, rej) {
       var fr = new FileReader();
@@ -827,13 +829,30 @@
         var img = new Image();
         img.onerror = function () { rej(new Error('не картинка: ' + file.name)); };
         img.onload = function () {
-          var k = Math.min(1, PHOTO_MAX / Math.max(img.naturalWidth, img.naturalHeight));
-          var cv = document.createElement('canvas');
-          cv.width = Math.max(1, Math.round(img.naturalWidth * k)); cv.height = Math.max(1, Math.round(img.naturalHeight * k));
-          var cx = cv.getContext('2d'); cx.imageSmoothingQuality = 'high';
-          cx.fillStyle = '#1c142e'; cx.fillRect(0, 0, cv.width, cv.height);
-          cx.drawImage(img, 0, 0, cv.width, cv.height);
-          res(cv.toDataURL('image/jpeg', 0.86));
+          var W = img.naturalWidth, H = img.naturalHeight;
+          // есть ли прозрачность: смотрим уменьшенную копию
+          var hasAlpha = false;
+          try {
+            var sk = Math.min(1, 160 / Math.max(W, H)), sc = document.createElement('canvas');
+            sc.width = Math.max(1, Math.round(W * sk)); sc.height = Math.max(1, Math.round(H * sk));
+            var sx = sc.getContext('2d'); sx.drawImage(img, 0, 0, sc.width, sc.height);
+            var px = sx.getImageData(0, 0, sc.width, sc.height).data;
+            for (var i = 3; i < px.length; i += 4) { if (px[i] < 250) { hasAlpha = true; break; } }
+          } catch (e) { hasAlpha = false; }
+          function encode(maxSide) {
+            var k = Math.min(1, maxSide / Math.max(W, H));
+            var cv = document.createElement('canvas');
+            cv.width = Math.max(1, Math.round(W * k)); cv.height = Math.max(1, Math.round(H * k));
+            var cx = cv.getContext('2d'); cx.imageSmoothingQuality = 'high';
+            if (!hasAlpha) { cx.fillStyle = '#1c142e'; cx.fillRect(0, 0, cv.width, cv.height); }
+            cx.drawImage(img, 0, 0, cv.width, cv.height);
+            if (!hasAlpha) return cv.toDataURL('image/jpeg', 0.86);
+            var u = cv.toDataURL('image/webp', 0.9);
+            return u.indexOf('data:image/webp') === 0 ? u : cv.toDataURL('image/png');   // Safari не кодирует WebP — тогда PNG
+          }
+          var side = hasAlpha ? PHOTO_MAX_CUT : PHOTO_MAX, out = encode(side);
+          while (out.length > PHOTO_MAX_CHARS && side > 500) { side = Math.round(side * 0.8); out = encode(side); }
+          res(out);
         };
         img.src = fr.result;
       };
@@ -859,20 +878,24 @@
   }
   function renderProfileEditor(ed, duo) {
     var o = duo ? store.profile.duo : store.profile.one;
+    var lookSel = '<label>Стиль фото<select id="pfLook"><option value="cut"' + (o.look !== 'frame' ? ' selected' : '') + '>Вырез — фото без фона (рекомендуется)</option>' +
+      '<option value="frame"' + (o.look === 'frame' ? ' selected' : '') + '>Фото в рамке</option></select></label>';
     var sizeSel = '<label>Размер титра<select id="pfSize"><option value="std"' + (o.size !== 'full' ? ' selected' : '') + '>Как стартовый — 1440×810 по центру</option>' +
       '<option value="full"' + (o.size === 'full' ? ' selected' : '') + '>На весь экран — 1920×1080</option></select></label>';
-    var html = '<h3>' + (duo ? 'Профайл команды · 2 пилота' : 'Профайл пилота') + ' <small>' + (o.size === 'full' ? '1920×1080 на весь экран' : '1440×810 по центру · как стартовый титр') + '</small></h3><div class="fields">' + sizeSel +
+    var html = '<h3>' + (duo ? 'Профайл команды · 2 пилота' : 'Профайл пилота') + ' <small>' + (o.size === 'full' ? '1920×1080 на весь экран' : '1440×810 по центру · как стартовый титр') + '</small></h3><div class="fields">' + lookSel + sizeSel +
       field('Плашка (красная)', 'tag', o.tag, duo ? 'Команда' : 'Профайл пилота') +
       field('Название команды', 'team', o.team, 'Название команды') +
-      (duo ? field('Пилот 1 — Имя ФАМИЛИЯ', 'name1', o.name1) + field('Пилот 2 — Имя ФАМИЛИЯ', 'name2', o.name2) : field('Пилот — Имя ФАМИЛИЯ', 'name', o.name)) +
+      (duo ? field('Пилот 1 — Имя ФАМИЛИЯ', 'name1', o.name1) + field('Пилот 1 — доп. строка (регион, позывной)', 'extra1', o.extra1) + field('Пилот 2 — Имя ФАМИЛИЯ', 'name2', o.name2) + field('Пилот 2 — доп. строка (регион, позывной)', 'extra2', o.extra2)
+        : field('Пилот — Имя ФАМИЛИЯ', 'name', o.name) + field('Доп. строка (регион, позывной)', 'extra', o.extra)) +
       field('Плашка: строка 1', 'plate1', o.plate1) + field('Плашка: строка 2', 'plate2', o.plate2) + '</div>' +
       '<div class="pfphotos">' + (duo ? photoBlock(o, '1', 'Фото пилота 1', true) + photoBlock(o, '2', 'Фото пилота 2', true) : photoBlock(o, '', 'Фото пилота', false)) + '</div>' +
-      '<div class="hint">Слово «Команда» на красной плашке скрывается само, когда заполнено название команды (свой текст плашки остаётся). Фамилия, набранная ЗАГЛАВНЫМИ, выводится крупно (если заглавных нет — фамилией считается последнее слово). Фото сжимается автоматически и хранится в этом браузере вместе с настройками, попадает в резервную копию (.json). ' +
+      '<div class="hint">Слово «Команда» на красной плашке скрывается само, когда заполнено название команды (свой текст плашки остаётся). Фамилия, набранная ЗАГЛАВНЫМИ, выводится крупно (если заглавных нет — фамилией считается последнее слово). Лучше всего работают PNG с прозрачным фоном (человек по пояс, нижний край кадра ставится на кромку титра); прозрачность сохраняется. Фото сжимается автоматически и хранится в этом браузере вместе с настройками, попадает в резервную копию (.json). ' +
       'Масштаб и положение подгоняют кадр под рамку; изменения сразу видны в превью и в эфире.</div>';
     ed.innerHTML = html;
     bindFields(ed, o);
     var changed = function () { save(); refreshOnAir(); updatePreview(false); };
     $('#pfSize', ed).onchange = function () { o.size = this.value; changed(); renderEditor(); };
+    $('#pfLook', ed).onchange = function () { o.look = this.value; changed(); renderEditor(); };
     $$('.pfph', ed).forEach(function (box) {
       var n = box.dataset.n, pk = 'photo' + n;
       var up = $('[data-pfup]', box);

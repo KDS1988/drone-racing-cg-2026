@@ -238,3 +238,52 @@ body.checker{background:#0b0f18 repeating-conic-gradient(#121826 0 25%,#0b0f18 0
 
 /* профайл «на весь экран»: тот же макет 1440×810, увеличенный до 1920×1080 */
 .start.pf-full{left:0;top:0;transform:scale(1.33333);transform-origin:0 0}
+
+/* ------------------------------------------------------------------ */
+/* Профайлы — стиль «ВЫРЕЗ» (фото без фона). По умолчанию.             */
+/* Пилот стоит на нижней кромке, за ним наклонная цветная «сцена»,     */
+/* контурная фамилия на фоне — приём заставок F1 / MotoGP / DRL.       */
+/* Старая рамка остаётся: look = 'frame'.                              */
+/* ------------------------------------------------------------------ */
+.pf .pf-stage,.pf .pf-ghostname{display:none}
+.pf .pf-extra{font-family:var(--font-body);font-weight:900;font-size:17px;letter-spacing:.12em;text-transform:uppercase;white-space:nowrap;color:var(--ink-soft)}
+.pf .pf-extra::before{content:'';display:inline-block;width:11px;height:11px;margin-right:12px;background:var(--red);transform:skewX(var(--skew));box-shadow:0 0 10px rgba(var(--cup-red-rgb),.8)}
+.pf-cut .pf-stage{display:block;position:absolute;transform:skewX(var(--skew));border-left:14px solid var(--red);
+  background:
+    repeating-linear-gradient(115deg,rgba(255,255,255,.07) 0 3px,transparent 3px 26px),
+    linear-gradient(165deg,rgba(var(--cup-blue-rgb),.95) 0%,var(--blue-deep) 62%,#1d2f63 100%);
+  box-shadow:0 0 34px rgba(var(--cup-blue-rgb),.45),0 18px 40px rgba(0,0,0,.4)}
+.pf-cut .pf-card{background:none;clip-path:none}
+.pf-cut .pf-ph{inset:0;clip-path:none;background:none}
+.pf-cut .pf-slot{filter:drop-shadow(-8px 0 22px rgba(var(--cup-blue-rgb),.35)) drop-shadow(0 16px 24px rgba(0,0,0,.5))}
+.pf-cut .pf-ghost svg{opacity:.28}
+.pf-cut .pf-bar,.pf-cut .pf-mid{display:none}
+/* один пилот */
+.pf-cut.pf-one .pf-stage{left:96px;top:196px;width:560px;height:499px}
+.pf-cut.pf-one .s1{left:96px;top:34px;width:560px;height:661px}
+.pf-cut.pf-one .pf-logo{width:150px;top:30px}
+.pf-cut.pf-one .pf-info{left:740px;top:206px;width:640px}
+.pf-cut.pf-one .pf-team{font-size:32px}
+.pf-cut.pf-one .pf-rule{width:300px;margin:20px 0 22px}
+.pf-cut.pf-one .pf-given{font-size:30px}
+.pf-cut.pf-one .pf-sur{font-size:70px;margin-top:2px}
+.pf-cut.pf-one .pf-extra{margin-top:22px}
+.pf-cut .pf-ghostname{display:block;position:absolute;left:730px;top:512px;width:650px;text-align:right;
+  font-family:var(--font-head);font-weight:900;font-size:150px;line-height:1;text-transform:uppercase;white-space:nowrap;
+  color:rgba(255,255,255,.05);-webkit-text-stroke:2px rgba(255,255,255,.24);transform:skewX(-8deg);transform-origin:right bottom;pointer-events:none}
+/* команда: два пилота */
+.pf-cut.pf-duo .pf-stage{top:214px;width:560px;height:481px}
+.pf-cut.pf-duo .st1{left:100px}
+.pf-cut.pf-duo .st2{left:780px;border-left-color:var(--blue);
+  background:
+    repeating-linear-gradient(115deg,rgba(255,255,255,.07) 0 3px,transparent 3px 26px),
+    linear-gradient(165deg,#f0414c 0%,#a81d34 62%,#5a1226 100%);
+  box-shadow:0 0 34px rgba(var(--cup-red-rgb),.45),0 18px 40px rgba(0,0,0,.4)}
+.pf-cut.pf-duo .pf-slot{top:88px;width:500px;height:607px}
+.pf-cut.pf-duo .s1{left:130px}
+.pf-cut.pf-duo .s2{left:810px;filter:drop-shadow(8px 0 22px rgba(var(--cup-red-rgb),.35)) drop-shadow(0 16px 24px rgba(0,0,0,.5))}
+.pf-cut.pf-duo .pf-team{font-size:40px}
+.pf-cut.pf-duo .pf-cap{top:572px;width:520px;min-height:0;padding:8px 30px 12px}
+.pf-cut.pf-duo .c1{left:100px}
+.pf-cut.pf-duo .c2{left:780px}
+.pf-cut.pf-duo .pf-extra{margin-top:6px;font-size:14px}
