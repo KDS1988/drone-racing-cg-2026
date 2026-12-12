@@ -29,6 +29,8 @@
       { name: 'Имя ФАМИЛИЯ', role: 'Представитель Федерации гонок дронов России' }
     ],
     tables: {},           // itemId → { title, subtitle, rpp, page, sort, hideEmpty, hiddenCols:{}, hiddenRows:{}, ovr:{rowId:{col:val}}, flip }
+    titleOrder: {},
+    hiddenTitles: {},
     selected: 'start',
     logos: { items: [], interval: 5, plate: 'white' }   // карусель логотипов (правый нижний угол)
   };
@@ -66,14 +68,20 @@
   });
   function prepareProfiles(profile) {
     profile = profile || {};
-    profile.one = Object.assign(clone(DEFAULT_STORE.profile.one), profile.one || {});
-    profile.duo = Object.assign(clone(DEFAULT_STORE.profile.duo), profile.duo || {});
-    if (!profile.v) { profile.v = 2; profile.one.look = 'pro'; profile.duo.look = 'pro'; }
+    if (profile.one !== null) profile.one = Object.assign(clone(DEFAULT_STORE.profile.one), profile.one || {});
+    if (profile.duo !== null) profile.duo = Object.assign(clone(DEFAULT_STORE.profile.duo), profile.duo || {});
+    if (!profile.v) {
+      profile.v = 2;
+      if (profile.one) profile.one.look = 'pro';
+      if (profile.duo) profile.duo.look = 'pro';
+    }
     if (!Array.isArray(profile.copies)) profile.copies = [];
     return profile;
   }
   store.profile = prepareProfiles(store.profile);
   if (!store.collapsed) store.collapsed = {};
+  if (!store.titleOrder || typeof store.titleOrder !== 'object' || Array.isArray(store.titleOrder)) store.titleOrder = {};
+  if (!store.hiddenTitles || typeof store.hiddenTitles !== 'object' || Array.isArray(store.hiddenTitles)) store.hiddenTitles = {};
   if (!store.logos || !Array.isArray(store.logos.items)) store.logos = { items: [], interval: 5, plate: 'white' };
   store.director = Object.assign({ enabled: true, changeSeconds: 5 }, store.director || {});
   var saveTimer = null;
@@ -416,6 +424,7 @@
     var names = {};
     [{ id: 'pilot', type: 'pilot', data: store.profile.one },
       { id: 'duo', type: 'duo', data: store.profile.duo }].concat(store.profile.copies).forEach(function (profile) {
+      if (!profile.data) return;
       var label = profileLabel(profile.type, profile.data), key = profile.type + ':' + label;
       names[key] = (names[key] || 0) + 1;
       items.push({ id: profile.id, type: profile.type, layer: 'center', group: 'profiles', profile: profile.data,
@@ -442,8 +451,19 @@
     });
     return items;
   }
+  function menuGroupKey(group) {
+    var sheet = sheetByKey(group);
+    if (!sheet) return group;
+    return cfg.source === 'google' ? group + ':google:' + titleLayoutKey(cfg.sheetId, sheet.gid) : group + ':' + cfg.source;
+  }
+  function menuTitleKey(id) {
+    var table = /^[qb]:(\w+)/.exec(id || '');
+    return table ? menuGroupKey(table[1]) + ':' + id : id;
+  }
+  function isTitleHidden(id) { return Object.prototype.hasOwnProperty.call(store.hiddenTitles, menuTitleKey(id)); }
   var ITEMS = [];
   function itemById(id) {
+    if (isTitleHidden(id)) return null;
     for (var i = 0; i < ITEMS.length; i++) if (ITEMS[i].id === id) return ITEMS[i];
     // элемент блока может появиться позже (данные не загружены)
     var m = /^([qb]):(\w+)(?::(.*))?$/.exec(id || '');
@@ -647,7 +667,8 @@
     var changed = false;
     ['center', 'bottom', 'corner'].forEach(function (L) {
       var cur = state[L]; if (!cur) return;
-      if (cur.sheet && DATA[cur.sheet] && DATA[cur.sheet].parsed && !ITEMS.some(function (item) { return item.id === cur.key; })) {
+      if (isTitleHidden(cur.key) ||
+          (cur.sheet && DATA[cur.sheet] && DATA[cur.sheet].parsed && !ITEMS.some(function (item) { return item.id === cur.key; }))) {
         state[L] = null; changed = true; setupFlip(); return;
       }
       var item = itemById(cur.key); if (!item) return;
@@ -742,8 +763,68 @@
   /* =================================================================== */
   /* Рендер: список титров                                               */
   /* =================================================================== */
+  function groupTitles(group, items) {
+    var remaining = new Map(items.filter(function (item) { return item.group === group; }).map(function (item) { return [item.id, item]; }));
+    var ordered = [];
+    var order = store.titleOrder[menuGroupKey(group)];
+    if (Array.isArray(order)) order.forEach(function (id) {
+      if (remaining.has(id)) { ordered.push(remaining.get(id)); remaining.delete(id); }
+    });
+    return ordered.concat(Array.from(remaining.values()));
+  }
+  function moveTitle(item, step) {
+    var visible = groupTitles(item.group, ITEMS);
+    var index = visible.indexOf(item);
+    var neighbour = visible[index + step];
+    if (!neighbour) return;
+    var nextId = item.id;
+    if (item.type === 'lower') {
+      moveLower(item.idx, neighbour.idx);
+      nextId = 'lower:' + neighbour.idx;
+    } else {
+      var key = menuGroupKey(item.group);
+      var order = Array.isArray(store.titleOrder[key]) ? store.titleOrder[key].slice() : [];
+      catalog().forEach(function (entry) {
+        if (entry.group === item.group && order.indexOf(entry.id) < 0) order.push(entry.id);
+      });
+      var current = order.indexOf(item.id), target = order.indexOf(neighbour.id);
+      order[current] = neighbour.id;
+      order[target] = item.id;
+      store.titleOrder[key] = order;
+      save(); renderList();
+    }
+    var row = $('.item[data-id="' + CSS.escape(nextId) + '"]', $('#list'));
+    if (!row) return;
+    var button = $('[data-move-title="' + step + '"]:not(:disabled)', row) || $('[data-move-title]:not(:disabled)', row);
+    if (button) button.focus({ preventScroll: true });
+  }
+  function removeTitle(item) {
+    var air = isOnAir(item.id);
+    var profile = item.group === 'profiles';
+    var permanent = profile || item.type === 'lower';
+    var action = permanent ? 'Удалить' : 'Убрать из меню';
+    if ((permanent || air) && !confirm(action + ' «' + item.label + '»?' + (air ? ' Титр будет снят с эфира.' : ''))) return;
+    if (item.type === 'lower') { removeLower(item.idx); return; }
+    var visible = groupTitles(item.group, ITEMS), index = visible.indexOf(item);
+    var next = visible[index + 1] || visible[index - 1] || ITEMS.find(function (entry) { return entry.id !== item.id; });
+    if (profile) {
+      if (item.id === 'pilot') store.profile.one = null;
+      else if (item.id === 'duo') store.profile.duo = null;
+      else store.profile.copies = store.profile.copies.filter(function (entry) { return entry.id !== item.id; });
+      if (Array.isArray(store.titleOrder.profiles)) {
+        store.titleOrder.profiles = store.titleOrder.profiles.filter(function (id) { return id !== item.id; });
+      }
+      saveProfiles();
+    } else {
+      store.hiddenTitles[menuTitleKey(item.id)] = itemLabel(item);
+    }
+    if (air) { state[item.layer] = null; sendState(); setupFlip(); }
+    if (store.selected === item.id) select(next ? next.id : '');
+    else { save(); renderList(); }
+  }
   function renderList() {
-    ITEMS = catalog();
+    var allItems = catalog();
+    ITEMS = allItems.filter(function (item) { return !isTitleHidden(item.id); });
     var html = '';
     var groups = [{ k: 'common', t: 'Общие' }, { k: 'profiles', t: 'Профайлы' }, { k: 'lowers', t: 'Нижние подписи' }].concat(
       cfg.source === 'raceApi' ? [{ k: 'race', t: 'Живая гонка' }] : activeSheets().map(function (s) {
@@ -751,7 +832,7 @@
       })
     );
     groups.forEach(function (g) {
-      var its = ITEMS.filter(function (i) { return i.group === g.k; });
+      var its = groupTitles(g.k, ITEMS);
       var collapsed = !!store.collapsed[g.k];
       var hasAir = its.some(function (i) { return isOnAir(i.id); });
       html += '<div class="grp' + (collapsed ? ' collapsed' : '') + '"><h4 data-grp="' + g.k + '"><i class="tw">' + (collapsed ? '▸' : '▾') + '</i>' +
@@ -760,16 +841,23 @@
       if (g.k === 'profiles') html += '<div class="row"><button class="btn sm" type="button" data-add-profile="pilot">+ Пилот</button>' +
         '<button class="btn sm" type="button" data-add-profile="duo">+ Команда</button></div>';
       if (g.k === 'lowers' && !its.length) html += '<div class="hint">Добавьте подписи в редакторе</div>';
-      if (g.k === 'race' && !its.length) html += '<div class="hint">Загрузка данных гонки…</div>';
-      if (g.sheet && !its.length) {
+      if (!its.length && allItems.some(function (item) { return item.group === g.k; })) {
+        html += '<div class="hint">Титры скрыты. Их можно вернуть в настройках.</div>';
+      } else if (g.sheet && !its.length) {
         var emptyHint = cfg.hideEmptyTitles === false ? 'Нет распознанных таблиц' : 'Пока нет заполненных таблиц';
         html += '<div class="hint">' + (DATA[g.k].parsed ? emptyHint : 'загрузка…') + '</div>';
       }
-      its.forEach(function (it) {
+      its.forEach(function (it, index) {
         var air = isOnAir(it.id);
+        var removal = g.k === 'profiles' || g.k === 'lowers' ? 'Удалить' : 'Убрать из меню';
         html += '<div class="item' + (store.selected === it.id ? ' sel' : '') + (air ? ' air' : '') + '" data-id="' + esc(it.id) + '">' +
-          '<span class="nm">' + esc(it.label) + '</span>' + (it.count != null ? '<span class="cnt">' + it.count + '</span>' : '') +
-          '<button class="btn" data-toggle="' + esc(it.id) + '">' + (air ? 'OUT' : 'IN') + '</button></div>';
+          '<span class="nm" title="' + esc(it.label) + '">' + esc(it.label) + '</span>' +
+          (it.count != null ? '<span class="cnt">' + it.count + '</span>' : '') +
+          '<div class="title-actions">' +
+          '<button class="btn" type="button" data-move-title="-1" aria-label="Переместить выше: ' + esc(it.label) + '" title="Выше"' + (index === 0 ? ' disabled' : '') + '>↑</button>' +
+          '<button class="btn" type="button" data-move-title="1" aria-label="Переместить ниже: ' + esc(it.label) + '" title="Ниже"' + (index === its.length - 1 ? ' disabled' : '') + '>↓</button>' +
+          '<button class="btn" type="button" data-remove-title aria-label="' + removal + ': ' + esc(it.label) + '" title="' + removal + '">×</button></div>' +
+          '<button class="btn" type="button" data-toggle="' + esc(it.id) + '">' + (air ? 'OUT' : 'IN') + '</button></div>';
       });
       if (g.k === 'lowers') html += '<div class="item" data-id="lowers-edit"><span class="nm" style="color:var(--blue)">✎ Редактировать список подписей</span></div>';
       html += '</div>';
@@ -786,6 +874,9 @@
     if (tg) { e.stopPropagation(); toggle(tg.dataset.toggle); return; }
     var it = e.target.closest('.item'); if (!it) return;
     var id = it.dataset.id;
+    var move = e.target.closest('[data-move-title]');
+    if (move) { moveTitle(itemById(id), Number(move.dataset.moveTitle)); return; }
+    if (e.target.closest('[data-remove-title]')) { removeTitle(itemById(id)); return; }
     if (id === 'lowers-edit') id = store.lowers.length ? 'lower:0' : 'lowers';
     select(id);
   });
@@ -1012,7 +1103,7 @@
       var id = 'lower:' + i, air = isOnAir(id);
       html += '<div class="lt' + (air ? ' air' : '') + (store.selected === id ? ' sel' : '') + '" data-i="' + i + '">' +
         '<span class="drag" draggable="true" data-drag="' + i + '" title="Перетащите, чтобы поменять порядок">⠿</span>' +
-        '<input data-i=""' + i + '" data-k="name" value="' + esc(l.name) + '" placeholder="Имя ФАМИЛИЯ">' +
+        '<input data-i="' + i + '" data-k="name" value="' + esc(l.name) + '" placeholder="Имя ФАМИЛИЯ">' +
         '<input data-i="' + i + '" data-k="role" value="' + esc(l.role) + '" placeholder="Должность">' +
         '<button class="btn sm" data-mv="' + i + '" data-d="-1" title="Выше"' + (i === 0 ? ' disabled' : '') + '>▲</button>' +
         '<button class="btn sm" data-mv="' + i + '" data-d="1" title="Ниже"' + (i === store.lowers.length - 1 ? ' disabled' : '') + '>▼</button>' +
@@ -1063,20 +1154,28 @@
     });
     $$('[data-pv]', ed).forEach(function (b) { b.onclick = function () { store.selected = 'lower:' + b.dataset.pv; save(); renderList(); renderEditor(); updatePreview(true); }; });
     $$('[data-tk]', ed).forEach(function (b) { b.onclick = function () { toggle('lower:' + b.dataset.tk); renderEditor(); }; });
-    $$('[data-del]', ed).forEach(function (b) {
-      b.onclick = function () {
-        var i = +b.dataset.del;
-        if (isOnAir('lower:' + i)) out('bottom');
-        store.lowers.splice(i, 1);
-        if (state.bottom && /^lower:/.test(state.bottom.key)) { var k = +state.bottom.key.split(':')[1]; if (k > i) state.bottom.key = 'lower:' + (k - 1); }
-        store.selected = store.lowers.length ? 'lower:0' : 'lowers'; save(); renderList(); renderEditor(); updatePreview(true);
-      };
-    });
+    $$('[data-del]', ed).forEach(function (b) { b.onclick = function () { removeLower(Number(b.dataset.del)); }; });
     $('#ltAdd', ed).onclick = function () {
       store.lowers.push({ name: '', role: '' }); store.selected = 'lower:' + (store.lowers.length - 1); save(); renderList(); renderEditor(); updatePreview(true);
       var el = $('.lt:last-child input', ed); if (el) el.focus();
     };
     renderOnAir();
+  }
+  function removeLower(index) {
+    store.lowers.splice(index, 1);
+    if (state.bottom && /^lower:/.test(state.bottom.key)) {
+      var airing = Number(state.bottom.key.slice(6));
+      if (airing === index) state.bottom = null;
+      else if (airing > index) state.bottom.key = 'lower:' + (airing - 1);
+      if (airing >= index) sendState();
+    }
+    if (store.selected === 'lower:' + index) {
+      store.selected = store.lowers.length ? 'lower:' + Math.min(index, store.lowers.length - 1) : 'lowers';
+    } else if (/^lower:/.test(store.selected)) {
+      var selected = Number(store.selected.slice(6));
+      if (selected > index) store.selected = 'lower:' + (selected - 1);
+    }
+    save(); renderList(); renderEditor(); updatePreview(true);
   }
   /** переставить подпись i на место j (эфир и выбор следуют за подписью) */
   function moveLower(i, j) {
@@ -1084,17 +1183,15 @@
     if (i === j || i < 0 || j < 0 || i >= n || j >= n) return;
     var it = store.lowers.splice(i, 1)[0]; store.lowers.splice(j, 0, it);
     var remap = function (k) { return k === i ? j : (i < k && k <= j) ? k - 1 : (j <= k && k < i) ? k + 1 : k; };
-    if (state.bottom && /^lower:/.test(state.bottom.key)) state.bottom.key = 'lower:' + remap(+state.bottom.key.split(':')[1]);
+    if (state.bottom && /^lower:/.test(state.bottom.key)) {
+      var previousKey = state.bottom.key;
+      state.bottom.key = 'lower:' + remap(Number(previousKey.slice(6)));
+      if (state.bottom.key !== previousKey) sendState();
+    }
     if (/^lower:/.test(store.selected || '')) store.selected = 'lower:' + remap(+store.selected.split(':')[1]);
     save(); renderList(); renderEditor();
     var el = document.querySelector('.lt[data-i="' + j + '"]'); if (el) { el.classList.add('moved'); el.scrollIntoView({ block: 'nearest' }); }
   }
-  function remapLowerAir(i, j) {
-    if (!state.bottom || !/^lower:/.test(state.bottom.key)) return;
-    var k = +state.bottom.key.split(':')[1];
-    if (k === i) state.bottom.key = 'lower:' + j; else if (k === j) state.bottom.key = 'lower:' + i;
-  }
-
   /* ---------- карусель логотипов ---------- */
   // обрезаем пустые поля (прозрачные или однотонный фон по углам) и приводим к 600×360 —
   // чтобы все логотипы одинаково заполняли плашку карусели
@@ -1376,7 +1473,21 @@
   };
 
   var modal = $('#settings');
-  var draftTitleRanges;
+  var draftTitleRanges, draftHiddenTitles;
+  function renderHiddenTitles() {
+    var ids = Object.keys(draftHiddenTitles);
+    $('#sHiddenTitles').hidden = !ids.length;
+    $('#sHiddenList').innerHTML = ids.map(function (id) {
+      return '<div class="row"><span>' + esc(draftHiddenTitles[id]) + '</span>' +
+        '<button class="btn sm" type="button" data-restore-title="' + esc(id) + '">Вернуть</button></div>';
+    }).join('');
+  }
+  $('#sHiddenList').onclick = function (e) {
+    var button = e.target.closest('[data-restore-title]');
+    if (!button) return;
+    delete draftHiddenTitles[button.dataset.restoreTitle];
+    renderHiddenTitles();
+  };
   var lastTitleSheet = '330KZM';
   var titlePresets = ['Общая таблица', 'Квалификация', 'Квалификация · Группа 1', 'Квалификация · Группа 2',
     'Квалификация · Группа 3', 'Квалификация · Группа 4', 'Групповой этап', 'Полуфинал', 'Финал'];
@@ -1484,6 +1595,8 @@
         '<input data-gid="' + i + '" value="' + esc(s.gid) + '" title="gid листа"></div>';
     }).join('') + '</div>';
     draftTitleRanges = clone(cfg.titleRanges);
+    draftHiddenTitles = clone(store.hiddenTitles);
+    renderHiddenTitles();
     $('#sTitleSheet').innerHTML = cfg.sheets.map(function (s, i) {
       return '<option value="' + i + '">' + esc(s.name) + '</option>';
     }).join('');
@@ -1505,6 +1618,7 @@
     var workbookChanged = cfg.sheetId !== sheetId;
     var previousLayouts = cfg.titleRanges;
     cfg.titleRanges = draftTitleRanges;
+    store.hiddenTitles = draftHiddenTitles;
     cfg.sheetId = sheetId;
     cfg.hideEmptyTitles = $('#sHideEmptyTitles').checked;
     cfg.raceApiUrl = raceApiUrl;
