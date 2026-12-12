@@ -30,6 +30,7 @@
     this.snapshotVersion = 0;
     this.ready = false;
     this.connect();
+    this.loadInitial();
   }
   RoomProfiles.prototype.view = function () {
     var data = this.inFlight ? apply(this.remote, this.inFlight.changes, '') : this.remote;
@@ -53,8 +54,7 @@
           if (self.inFlight.resolve) self.inFlight.resolve();
         }
         if (!self.ready && !self.initializing && !path.length && event.type === 'put') {
-          if (msg.data == null && self.legacy) { self.migrate(); return; }
-          self.ready = true;
+          if (self.acceptInitial(msg.data)) return;
         }
         self.onChange();
       } catch (e) {
@@ -80,12 +80,35 @@
       }
     };
   };
+  RoomProfiles.prototype.acceptInitial = function (data) {
+    this.remote = data || {};
+    this.connected = true;
+    this.error = '';
+    if (data == null && this.legacy) { this.migrate(); return true; }
+    this.ready = true;
+    return false;
+  };
+  RoomProfiles.prototype.loadInitial = function () {
+    var self = this;
+    setTimeout(function () {
+      if (self.ready || self.initializing) return;
+      self.request('GET').then(function (result) {
+        if (self.ready || self.initializing) return;
+        if (!self.acceptInitial(result.data)) self.onChange();
+      }, function () {
+        if (self.ready || self.initializing) return;
+        self.error = 'Не удалось загрузить профайлы комнаты. Повторяем подключение…';
+        self.onChange();
+        self.loadInitial();
+      });
+    }, 3500);
+  };
   RoomProfiles.prototype.request = function (method, body, headers) {
     var controller = new AbortController();
     var timer = setTimeout(function () { controller.abort(); }, 45000);
     return fetch(this.url, {
       method: method, signal: controller.signal, cache: 'no-store',
-      headers: Object.assign({ 'Content-Type': 'application/json' }, headers),
+      headers: body === undefined ? headers : Object.assign({ 'Content-Type': 'application/json' }, headers),
       body: body === undefined ? undefined : JSON.stringify(body)
     }).then(function (response) {
       if (!response.ok && response.status !== 412) throw new Error('HTTP ' + response.status);
