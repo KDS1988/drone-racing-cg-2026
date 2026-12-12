@@ -103,7 +103,12 @@
   if (!cfg.fbUrl) cfg.fbUrl = CG.DEFAULT_CONFIG.fbUrl || '';
   // на GitHub Pages сервера нет — по умолчанию облачный режим
   if (!cfg.transport) cfg.transport = /github\.io$/.test(location.hostname) ? 'firebase' : 'auto';
-  if (!cfg.room) { cfg.room = 'cg-' + Math.random().toString(36).slice(2, 10); save(); }
+  if (!cfg.room) {
+    cfg.room = 'cg-' + Array.from(crypto.getRandomValues(new Uint8Array(16)), function (value) {
+      return value.toString(16).padStart(2, '0');
+    }).join('');
+    save();
+  }
   function useFirebase() { return cfg.transport === 'firebase' && CG.normFbUrl(cfg.fbUrl) && CG.normRoom(cfg.room); }
   function graphicsUrl() {
     var base = location.href.replace(/[?#].*$/, '').replace(/control\.html$/, '');
@@ -215,7 +220,7 @@
     return null;
   }
   function setDirectorLayer(mode, player, extra) {
-    if (!player) { state.race = null; sendState(); return; }
+    if (!player) { state.race = null; sendState('race'); return; }
     var d = {
       mode: mode, player: {
         id: player.id, name: player.name || 'Участник', color: player.color || 'blue',
@@ -227,17 +232,17 @@
       status: RACE.data && RACE.data.status
     };
     Object.assign(d, extra || {});
-    state.race = { key: 'auto-director', type: 'raceDirector', take: 1, data: d, label: 'Автоматический режиссёр' };
-    sendState();
+    state.race = { key: 'auto-director', type: 'raceDirector', take: 1, data: d, label: 'Автоматический режиссёр', operator: operatorId };
+    sendState('race');
   }
   function updateDirector(data, previous) {
     if (!store.director.enabled || cfg.source !== 'raceApi') {
-      if (state.race) { state.race = null; sendState(); }
+      if (state.race) { state.race = null; sendState('race'); }
       DIRECTOR.eventUntil = 0; return;
     }
     var order = raceOrder(data), players = racePlayers(data), leader = players[order[0]];
     if (!leader || data.status === 'ready') {
-      if (state.race) { state.race = null; sendState(); }
+      if (state.race) { state.race = null; sendState('race'); }
       DIRECTOR.eventUntil = 0; return;
     }
     if (data.status === 'finished') {
@@ -272,7 +277,7 @@
   function setDirectorEnabled(enabled) {
     store.director.enabled = !!enabled; save();
     if (store.director.enabled && RACE.data) updateDirector(RACE.data, null);
-    else if (state.race) { state.race = null; sendState(); }
+    else if (state.race && canRefreshLayer(state.race)) { state.race = null; sendState('race'); }
     renderDirectorStatus();
   }
   function renderDirectorStatus() {
@@ -324,7 +329,7 @@
       OFFLINE = { byName: byName, fileName: file.name, at: Date.now() };
       try { localStorage.setItem(OFF_KEY, JSON.stringify(OFFLINE)); } catch (e) { toast('Файл загружен, но не сохранён в браузере (слишком большой) — после перезагрузки пульта загрузите его снова', true); }
       cfg.sheets.forEach(resetSheet);
-      if (clearChangedSheetTitle()) { sendState(); setupFlip(); }
+      if (clearChangedSheetTitle()) { sendState('center'); setupFlip(); }
       renderList(); reloadAll();
       var found = cfg.sheets.filter(function (sh) { return sh.on !== false && offlineCsv(sh); }).length;
       toast('Загружен «' + file.name + '»: листов в файле ' + n + ', в пульте ' + found);
@@ -422,8 +427,7 @@
       { id: 'logos', type: 'logos', layer: 'corner', label: 'Карусель логотипов', group: 'common', count: (store.logos.items || []).length }
     ];
     var names = {};
-    [{ id: 'pilot', type: 'pilot', data: store.profile.one },
-      { id: 'duo', type: 'duo', data: store.profile.duo }].concat(store.profile.copies).forEach(function (profile) {
+    profileEntries().forEach(function (profile) {
       if (!profile.data) return;
       var label = profileLabel(profile.type, profile.data), key = profile.type + ':' + label;
       names[key] = (names[key] || 0) + 1;
@@ -619,13 +623,19 @@
   /* Состояние эфира                                                     */
   /* =================================================================== */
   var state = { center: null, bottom: null, corner: null, race: null };
-  var takeN = 1;
-  var bus = null, sendTimer = null;
+  var takeN = Date.now() * 1000 + Math.floor(Math.random() * 1000);
+  var bus = null, sendTimer = null, operatorId = newProfileId(), dirtyLayers = {};
+  var broadcast = Promise.resolve();
+  try {
+    operatorId = sessionStorage.getItem('drone-cg-operator') || operatorId;
+    sessionStorage.setItem('drone-cg-operator', operatorId);
+  } catch (e) {}
 
   function makeLayerItem(item) {
     var data = payloadFor(item);
     if (!data) return null;
     var layer = { key: item.id, type: item.type, take: takeN++, data: data, sheet: item.sheet || null, label: itemLabel(item) };
+    if (bus && bus.mode === 'firebase') layer.operator = operatorId;
     if (item.sheet) layer.sheetSource = sheetSource(sheetByKey(item.sheet));
     return layer;
   }
@@ -635,9 +645,19 @@
     return item.label;
   }
   function sendState() {
+    Array.prototype.forEach.call(arguments, function (layer) { dirtyLayers[layer] = true; });
     clearTimeout(sendTimer);
     sendTimer = setTimeout(function () {
-      if (bus) bus.send({ rev: Date.now(), ver: CG.VERSION, center: state.center, bottom: state.bottom, corner: state.corner, race: state.race });
+      if (!bus) return;
+      var update = { rev: Date.now(), ver: CG.VERSION };
+      if (bus.mode === 'firebase') {
+        update.rev = takeN++;
+        Object.keys(dirtyLayers).forEach(function (layer) {
+          update[layer] = state[layer] ? Object.assign({}, state[layer]) : null;
+        });
+        broadcast = broadcast.then(function () { return bus.send(update, true); });
+      } else bus.send(Object.assign(update, state));
+      dirtyLayers = {};
     }, 30);
     renderOnAir();
   }
@@ -647,15 +667,20 @@
     var li = makeLayerItem(item);
     if (!li) { toast('Нет данных для «' + item.label + '»', true); return; }
     state[item.layer] = li;
-    sendState(); renderList(); setupFlip();
+    sendState(item.layer); renderList(); setupFlip();
   }
-  function out(layer) { state[layer] = null; sendState(); renderList(); setupFlip(); }
-  function isOnAir(id) { return ['center', 'bottom', 'corner'].some(function (L) { return state[L] && state[L].key === id; }); }
+  function out(layer) { state[layer] = null; sendState(layer); renderList(); setupFlip(); }
+  function isOnAir(id) {
+    return ['center', 'bottom', 'corner'].some(function (layer) {
+      var active = state[layer];
+      return active && active.key === id && (!/^lower:/.test(id) || canRefreshLayer(active));
+    });
+  }
   function toggle(id) { var it = itemById(id); if (!it) return; if (isOnAir(id)) out(it.layer); else take(id); }
 
   function clearChangedSheetTitle() {
     var current = state.center;
-    if (!current || !current.sheet) return false;
+    if (!current || !current.sheet || !canRefreshLayer(current)) return false;
     var source = sheetSource(sheetByKey(current.sheet));
     if (source && current.sheetSource === source) return false;
     state.center = null;
@@ -663,27 +688,31 @@
   }
 
   /** пересчитать данные титров в эфире (после правки / обновления таблицы) */
-  function refreshOnAir() {
-    var changed = false;
+  function canRefreshLayer(layer) {
+    return !bus || bus.mode !== 'firebase' || layer.operator === operatorId;
+  }
+  function refreshOnAir(sharedProfileId) {
+    var changed = [];
     ['center', 'bottom', 'corner'].forEach(function (L) {
-      var cur = state[L]; if (!cur) return;
+      var cur = state[L];
+      if (!cur || (!canRefreshLayer(cur) && cur.key !== sharedProfileId)) return;
       if (isTitleHidden(cur.key) ||
           (cur.sheet && DATA[cur.sheet] && DATA[cur.sheet].parsed && !ITEMS.some(function (item) { return item.id === cur.key; }))) {
-        state[L] = null; changed = true; setupFlip(); return;
+        state[L] = null; changed.push(L); setupFlip(); return;
       }
       var item = itemById(cur.key); if (!item) return;
       var d = payloadFor(item); if (!d) return;
       var label = itemLabel(item);
-      if (JSON.stringify(d) !== JSON.stringify(cur.data) || cur.label !== label) { cur.data = d; cur.label = label; changed = true; }
+      if (JSON.stringify(d) !== JSON.stringify(cur.data) || cur.label !== label) { cur.data = d; cur.label = label; changed.push(L); }
     });
-    if (changed) sendState();
+    if (changed.length) sendState.apply(null, changed);
   }
 
   /* автолистание страниц таблицы в эфире */
   var flipTimer = null;
   function setupFlip() {
     clearInterval(flipTimer); flipTimer = null;
-    var c = state.center; if (!c || c.type !== 'table') return;
+    var c = state.center; if (!c || c.type !== 'table' || !canRefreshLayer(c)) return;
     var t = tcfg(c.key), sec = +t.flip || 0;
     if (!sec || (c.data && c.data.pages < 2)) return;
     flipTimer = setInterval(function () {
@@ -766,7 +795,7 @@
   function groupTitles(group, items) {
     var remaining = new Map(items.filter(function (item) { return item.group === group; }).map(function (item) { return [item.id, item]; }));
     var ordered = [];
-    var order = store.titleOrder[menuGroupKey(group)];
+    var order = group === 'profiles' && roomProfiles ? roomProfiles.view().order : store.titleOrder[menuGroupKey(group)];
     if (Array.isArray(order)) order.forEach(function (id) {
       if (remaining.has(id)) { ordered.push(remaining.get(id)); remaining.delete(id); }
     });
@@ -783,14 +812,16 @@
       nextId = 'lower:' + neighbour.idx;
     } else {
       var key = menuGroupKey(item.group);
-      var order = Array.isArray(store.titleOrder[key]) ? store.titleOrder[key].slice() : [];
+      var savedOrder = item.group === 'profiles' && roomProfiles ? roomProfiles.view().order : store.titleOrder[key];
+      var order = Array.isArray(savedOrder) ? savedOrder.slice() : [];
       catalog().forEach(function (entry) {
         if (entry.group === item.group && order.indexOf(entry.id) < 0) order.push(entry.id);
       });
       var current = order.indexOf(item.id), target = order.indexOf(neighbour.id);
       order[current] = neighbour.id;
       order[target] = item.id;
-      store.titleOrder[key] = order;
+      if (item.group === 'profiles' && roomProfiles) roomProfiles.queue({ order: order });
+      else store.titleOrder[key] = order;
       save(); renderList();
     }
     var row = $('.item[data-id="' + CSS.escape(nextId) + '"]', $('#list'));
@@ -808,17 +839,11 @@
     var visible = groupTitles(item.group, ITEMS), index = visible.indexOf(item);
     var next = visible[index + 1] || visible[index - 1] || ITEMS.find(function (entry) { return entry.id !== item.id; });
     if (profile) {
-      if (item.id === 'pilot') store.profile.one = null;
-      else if (item.id === 'duo') store.profile.duo = null;
-      else store.profile.copies = store.profile.copies.filter(function (entry) { return entry.id !== item.id; });
-      if (Array.isArray(store.titleOrder.profiles)) {
-        store.titleOrder.profiles = store.titleOrder.profiles.filter(function (id) { return id !== item.id; });
-      }
-      saveProfiles();
+      removeProfile(item.id);
     } else {
       store.hiddenTitles[menuTitleKey(item.id)] = itemLabel(item);
     }
-    if (air) { state[item.layer] = null; sendState(); setupFlip(); }
+    if (air) { state[item.layer] = null; sendState(item.layer); setupFlip(); }
     if (store.selected === item.id) select(next ? next.id : '');
     else { save(); renderList(); }
   }
@@ -838,8 +863,7 @@
       html += '<div class="grp' + (collapsed ? ' collapsed' : '') + '"><h4 data-grp="' + g.k + '"><i class="tw">' + (collapsed ? '▸' : '▾') + '</i>' +
         esc(g.t) + (hasAir ? ' <b class="airdot">●</b>' : '') + (g.sheet ? '<span class="st" data-k="' + g.k + '">…</span>' : '') + '</h4>';
       if (collapsed) { html += '</div>'; return; }
-      if (g.k === 'profiles') html += '<div class="row"><button class="btn sm" type="button" data-add-profile="pilot">+ Пилот</button>' +
-        '<button class="btn sm" type="button" data-add-profile="duo">+ Команда</button></div>';
+      if (g.k === 'profiles') html += profileMenu();
       if (g.k === 'lowers' && !its.length) html += '<div class="hint">Добавьте подписи в редакторе</div>';
       if (!its.length && allItems.some(function (item) { return item.group === g.k; })) {
         html += '<div class="hint">Титры скрыты. Их можно вернуть в настройках.</div>';
@@ -870,6 +894,7 @@
     if (gh) { var k = gh.dataset.grp; store.collapsed[k] = !store.collapsed[k]; save(); renderList(); return; }
     var add = e.target.closest('[data-add-profile]');
     if (add) { addProfile(add.dataset.addProfile); return; }
+    if (e.target.closest('[data-import-room-profiles]')) { importRoomProfiles(); return; }
     var tg = e.target.closest('[data-toggle]');
     if (tg) { e.stopPropagation(); toggle(tg.dataset.toggle); return; }
     var it = e.target.closest('.item'); if (!it) return;
@@ -934,9 +959,85 @@
   /* =================================================================== */
   /* Профайлы пилота / команды: тексты и ручная загрузка фото            */
   /* =================================================================== */
-  var profileDb, profileSaveTimer, profileWrite = Promise.resolve();
+  var profileDb, profileSaveTimer, profileWrite = Promise.resolve(), roomProfiles;
   var profileLibraryId = newProfileId();
   function newProfileId() { return 'profile-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); }
+  function localProfileEntries() {
+    return [{ id: 'pilot', type: 'pilot', data: store.profile.one },
+      { id: 'duo', type: 'duo', data: store.profile.duo }].concat(store.profile.copies);
+  }
+  function profileEntries() {
+    if (!roomProfiles) return localProfileEntries();
+    if (!roomProfiles.ready) return [];
+    var entries = roomProfiles.view().entries || {};
+    return ['pilot', 'duo'].concat(Object.keys(entries).filter(function (id) { return /^profile-[\w-]+$/.test(id); }).sort())
+      .map(function (id) {
+        var saved = entries[id] || {};
+        if (saved.removed) return null;
+        var defaults = id === 'pilot' ? DEFAULT_STORE.profile.one : id === 'duo' ? DEFAULT_STORE.profile.duo : null;
+        var data = saved.data && typeof saved.data === 'object' ? saved.data : null;
+        if (defaults && !data) data = defaults;
+        else if (defaults && Object.keys(defaults).some(function (key) { return !(key in data); })) {
+          data = Object.assign({}, defaults, data);
+        }
+        var type = defaults ? id : saved.type;
+        if (!data || (type !== 'pilot' && type !== 'duo')) return null;
+        return { id: id, type: type, data: data };
+      }).filter(Boolean);
+  }
+  function profileMenu() {
+    var disabled = roomProfiles && !roomProfiles.ready ? ' disabled' : '';
+    var html = '<div class="row"><button class="btn sm" type="button" data-add-profile="pilot"' + disabled +
+      '>+ Пилот</button><button class="btn sm" type="button" data-add-profile="duo"' + disabled + '>+ Команда</button></div>';
+    if (!roomProfiles) return html;
+    var status = roomProfiles.error || (!roomProfiles.connected ? (roomProfiles.ready ? 'Связь с комнатой потеряна' : 'Загрузка профайлов комнаты…') :
+      roomProfiles.initializing ? 'Переносим профайлы в комнату…' : roomProfiles.busy() ? 'Сохраняем в комнате…' : 'Общие профайлы комнаты');
+    html += '<div class="hint">' + esc(status) + '</div>';
+    if (roomProfiles.ready && roomProfiles.legacy && !roomProfiles.initializing && !roomProfiles.importing) {
+      html += '<div class="row"><button class="btn sm" type="button" data-import-room-profiles>Добавить профайлы из этого браузера</button></div>';
+    }
+    return html;
+  }
+  function profileSnapshot() {
+    var entries = {}, local = localProfileEntries();
+    local.forEach(function (entry) {
+      var isBase = entry.id === 'pilot' || entry.id === 'duo';
+      if (isBase && entry.data === null) entries[entry.id] = { removed: true };
+      else if (entry.data && (!isBase || Object.keys(entry.data).some(function (key) {
+        return entry.data[key] !== DEFAULT_STORE.profile[entry.id === 'pilot' ? 'one' : 'duo'][key];
+      }))) entries[entry.id] = { type: entry.type, data: entry.data };
+    });
+    var order = (store.titleOrder.profiles || []).slice();
+    if (!Object.keys(entries).length && !order.length) return null;
+    local.forEach(function (entry) { if (entry.data && order.indexOf(entry.id) < 0) order.push(entry.id); });
+    return { version: 1, entries: entries, order: order };
+  }
+  function importRoomProfiles() {
+    if (!roomProfiles.legacy) return;
+    var view = roomProfiles.view(), present = view.entries || {}, ids = {};
+    var changes = {};
+    var legacy = roomProfiles.legacy;
+    Object.keys(legacy.entries).forEach(function (id) {
+      var entry = legacy.entries[id];
+      var current = present[id];
+      if (current && current.type === entry.type && current.data && entry.data &&
+          Object.keys(current.data).length === Object.keys(entry.data).length &&
+          Object.keys(entry.data).every(function (key) { return current.data[key] === entry.data[key]; })) return;
+      if (entry.removed && present[id]) return;
+      ids[id] = present[id] ? newProfileId() : id;
+      changes['entries/' + ids[id]] = entry;
+    });
+    var order = (view.order || []).slice();
+    legacy.order.concat(Object.keys(ids)).forEach(function (id) {
+      if (ids[id] && order.indexOf(ids[id]) < 0 && !legacy.entries[id].removed) order.push(ids[id]);
+    });
+    if (order.length) changes.order = order;
+    if (Object.keys(changes).length) {
+      roomProfiles.importing = true;
+      roomProfiles.queue(changes, function () { roomProfiles.importing = false; roomProfiles.migrated(); });
+    } else roomProfiles.migrated();
+    renderList();
+  }
   function profileStorage(action, key, value) {
     if (!profileDb) profileDb = new Promise(function (resolve, reject) {
       var request = indexedDB.open('drone-cg-profiles', 1);
@@ -973,10 +1074,50 @@
     }, 250);
   }
   function addProfile(type, source) {
+    if (roomProfiles && !roomProfiles.ready) return;
     var entry = { id: newProfileId(), type: type, data: clone(source || DEFAULT_STORE.profile[type === 'duo' ? 'duo' : 'one']) };
-    store.profile.copies.push(entry);
-    saveProfiles();
+    if (roomProfiles) roomProfiles.queue({ ['entries/' + entry.id]: { type: type, data: entry.data } });
+    else { store.profile.copies.push(entry); saveProfiles(); }
     select(entry.id);
+  }
+  function removeProfile(id) {
+    if (roomProfiles) {
+      var changes = { ['entries/' + id]: id === 'pilot' || id === 'duo' ? { removed: true } : null };
+      var order = roomProfiles.view().order;
+      if (Array.isArray(order)) changes.order = order.filter(function (key) { return key !== id; });
+      roomProfiles.queue(changes);
+      return;
+    }
+    if (id === 'pilot') store.profile.one = null;
+    else if (id === 'duo') store.profile.duo = null;
+    else store.profile.copies = store.profile.copies.filter(function (entry) { return entry.id !== id; });
+    if (Array.isArray(store.titleOrder.profiles)) store.titleOrder.profiles = store.titleOrder.profiles.filter(function (key) { return key !== id; });
+    saveProfiles();
+  }
+  function editRoomProfile(item, data, fields) {
+    if (!itemById(item.id)) return;
+    var path = 'entries/' + item.id, changes = {};
+    fields.forEach(function (name) { changes[path + '/data/' + name] = data[name]; });
+    roomProfiles.queue(changes);
+  }
+  function startRoomProfiles() {
+    var scope = CG.normFbUrl(cfg.fbUrl) + '/cg/' + encodeURIComponent(CG.normRoom(cfg.room));
+    if (!store.profileSource) { store.profileSource = scope; save(); }
+    if (!useFirebase() || bus.mode !== 'firebase') return;
+    var legacy = store.profileSource === scope && store.profileShared !== scope ? profileSnapshot() : null;
+    roomProfiles = new CGRoomProfiles(scope + '/profiles.json', function () {
+      var selected = itemById(store.selected);
+      renderList();
+      var current = itemById(store.selected);
+      if ((!current || !current.profile) && (!selected || !selected.profile)) return;
+      if ((!current || !selected || current.profile !== selected.profile) && !$('#editor').contains(document.activeElement)) renderEditor();
+      updatePreview(false);
+    }, legacy, function () { store.profileShared = scope; save(); });
+    window.addEventListener('beforeunload', function (event) {
+      if (!roomProfiles.busy()) return;
+      event.preventDefault();
+      event.returnValue = '';
+    });
   }
   var PHOTO_MAX = 1100;        // длинная сторона обычного фото (JPEG), px
   var PHOTO_MAX_CUT = 1300;    // длинная сторона фото без фона (WebP/PNG), px
@@ -1038,7 +1179,7 @@
       '</div></div>';
   }
   function renderProfileEditor(ed, item) {
-    var duo = item.type === 'duo', o = item.profile;
+    var duo = item.type === 'duo', o = roomProfiles ? Object.assign({}, item.profile) : item.profile;
     var lookSel = '<label>Стиль титра<select id="pfLook"><option value="pro"' + (o.look !== 'frame' && o.look !== 'cut' ? ' selected' : '') + '>Мотоспорт — фото без фона (рекомендуется)</option>' +
       '<option value="cut"' + (o.look === 'cut' ? ' selected' : '') + '>Вырез на цветной сцене</option>' +
       '<option value="frame"' + (o.look === 'frame' ? ' selected' : '') + '>Фото в рамке</option></select></label>';
@@ -1054,15 +1195,20 @@
         : field('Пилот — Имя ФАМИЛИЯ', 'name', o.name) + latSel + field('Латиницей (пусто — автотранслит)', 'latin', o.latin) + field('Доп. строка (регион, позывной)', 'extra', o.extra)) +
       field('Плашка: строка 1', 'plate1', o.plate1) + field('Плашка: строка 2', 'plate2', o.plate2) + '</div>' +
       '<div class="pfphotos">' + (duo ? photoBlock(o, '1', 'Фото пилота 1', true) + photoBlock(o, '2', 'Фото пилота 2', true) : photoBlock(o, '', 'Фото пилота', false)) + '</div>' +
-      '<div class="hint">В стиле «Мотоспорт» верхняя полоса собирается из двух строк нижней плашки (через //), красный тег и плашка команды — из тега и названия команды. Слово «Команда» в теге скрывается само, когда заполнено название команды (свой текст плашки остаётся). Фамилия, набранная ЗАГЛАВНЫМИ, выводится крупно (если заглавных нет — фамилией считается последнее слово). Лучше всего работают PNG с прозрачным фоном (человек по пояс, нижний край кадра ставится на кромку титра); прозрачность сохраняется. Фото сжимается автоматически и хранится в этом браузере вместе с настройками, попадает в резервную копию (.json). ' +
+      '<div class="hint">В стиле «Мотоспорт» верхняя полоса собирается из двух строк нижней плашки (через //), красный тег и плашка команды — из тега и названия команды. Слово «Команда» в теге скрывается само, когда заполнено название команды (свой текст плашки остаётся). Фамилия, набранная ЗАГЛАВНЫМИ, выводится крупно (если заглавных нет — фамилией считается последнее слово). Лучше всего работают PNG с прозрачным фоном (человек по пояс, нижний край кадра ставится на кромку титра); прозрачность сохраняется. Фото сжимается автоматически, ' +
+      (roomProfiles ? 'хранится в общей комнате' : 'хранится в этом браузере') + ' и попадает в резервную копию (.json). ' +
       'Масштаб и положение подгоняют кадр под рамку; изменения сразу видны в превью и в эфире.</div>';
     ed.innerHTML = html;
-    var changed = function () { saveProfiles(); renderList(); refreshOnAir(); updatePreview(false); };
+    var changed = function (fields) {
+      if (roomProfiles) editRoomProfile(item, o, Array.isArray(fields) ? fields : [fields]);
+      else saveProfiles();
+      renderList(); refreshOnAir(roomProfiles ? item.id : undefined); updatePreview(false);
+    };
     bindFields(ed, o, changed);
     $('#pfDuplicate', ed).onclick = function () { addProfile(item.type, o); };
-    $('#pfSize', ed).onchange = function () { o.size = this.value; changed(); renderEditor(); };
-    $('#pfLook', ed).onchange = function () { o.look = this.value; changed(); renderEditor(); };
-    var lt = $('#pfLat', ed); if (lt) lt.onchange = function () { o.latinMode = this.value; changed(); };
+    $('#pfSize', ed).onchange = function () { o.size = this.value; changed('size'); renderEditor(); };
+    $('#pfLook', ed).onchange = function () { o.look = this.value; changed('look'); renderEditor(); };
+    var lt = $('#pfLat', ed); if (lt) lt.onchange = function () { o.latinMode = this.value; changed('latinMode'); };
     $$('.pfph', ed).forEach(function (box) {
       var n = box.dataset.n, pk = 'photo' + n;
       var up = $('[data-pfup]', box);
@@ -1070,17 +1216,17 @@
         var f = this.files && this.files[0]; if (!f) return;
         photoFromFile(f).then(function (src) {
           o[pk] = src; o['z' + n] = 100; o['x' + n] = 50; o['y' + n] = 20;
-          changed();
+          changed([pk, 'z' + n, 'x' + n, 'y' + n]);
           if (store.selected === item.id) renderEditor();
         }).catch(function (e) { toast(e.message, true); });
       };
       var del = $('[data-pfdel]', box);
-      if (del) del.onclick = function () { o[pk] = ''; changed(); renderEditor(); };
+      if (del) del.onclick = function () { o[pk] = ''; changed(pk); renderEditor(); };
       $$('[data-pfk]', box).forEach(function (r) {
         r.oninput = function () {
           o[r.dataset.pfk + n] = +r.value;
           var im = $('.pfthumb img', box); if (im) im.setAttribute('style', photoThumbStyle(o, n));
-          changed();
+          changed(r.dataset.pfk + n);
         };
       });
     });
@@ -1089,7 +1235,7 @@
     $$('input[data-f]', ed).forEach(function (inp) {
       inp.addEventListener('input', function () {
         obj[inp.dataset.f] = inp.value;
-        if (changed) changed();
+        if (changed) changed(inp.dataset.f);
         else { onEdited(); if (obj === store.lowers[+inp.dataset.i]) renderListSoon(); }
       });
     });
@@ -1163,11 +1309,11 @@
   }
   function removeLower(index) {
     store.lowers.splice(index, 1);
-    if (state.bottom && /^lower:/.test(state.bottom.key)) {
+    if (state.bottom && /^lower:/.test(state.bottom.key) && canRefreshLayer(state.bottom)) {
       var airing = Number(state.bottom.key.slice(6));
       if (airing === index) state.bottom = null;
       else if (airing > index) state.bottom.key = 'lower:' + (airing - 1);
-      if (airing >= index) sendState();
+      if (airing >= index) sendState('bottom');
     }
     if (store.selected === 'lower:' + index) {
       store.selected = store.lowers.length ? 'lower:' + Math.min(index, store.lowers.length - 1) : 'lowers';
@@ -1183,10 +1329,10 @@
     if (i === j || i < 0 || j < 0 || i >= n || j >= n) return;
     var it = store.lowers.splice(i, 1)[0]; store.lowers.splice(j, 0, it);
     var remap = function (k) { return k === i ? j : (i < k && k <= j) ? k - 1 : (j <= k && k < i) ? k + 1 : k; };
-    if (state.bottom && /^lower:/.test(state.bottom.key)) {
+    if (state.bottom && /^lower:/.test(state.bottom.key) && canRefreshLayer(state.bottom)) {
       var previousKey = state.bottom.key;
       state.bottom.key = 'lower:' + remap(Number(previousKey.slice(6)));
-      if (state.bottom.key !== previousKey) sendState();
+      if (state.bottom.key !== previousKey) sendState('bottom');
     }
     if (/^lower:/.test(store.selected || '')) store.selected = 'lower:' + remap(+store.selected.split(':')[1]);
     save(); renderList(); renderEditor();
@@ -1452,7 +1598,7 @@
   /* =================================================================== */
   $('#btnTake').onclick = function () { var it = itemById(store.selected); if (it) toggle(it.id); };
   $$('[data-out]').forEach(function (b) { b.onclick = function () { out(b.dataset.out); }; });
-  $('#btnClear').onclick = function () { state.center = null; state.bottom = null; state.corner = null; sendState(); renderList(); setupFlip(); };
+  $('#btnClear').onclick = function () { state.center = null; state.bottom = null; state.corner = null; sendState('center', 'bottom', 'corner'); renderList(); setupFlip(); };
   $('#btnReload').onclick = reloadAll;
   $('#btnLogout').onclick = function () { if (confirm('Выйти из пульта на этом компьютере?')) CGAuth.logout(); };
   $('#srcSel').value = cfg.source;
@@ -1464,8 +1610,8 @@
   };
   $('#srcSel').onchange = function () {
     cfg.source = this.value; save(); syncFileBtn();
-    if (clearChangedSheetTitle()) { sendState(); setupFlip(); }
-    if (cfg.source !== 'raceApi' && state.race) { state.race = null; sendState(); }
+    if (clearChangedSheetTitle()) { sendState('center'); setupFlip(); }
+    if (cfg.source !== 'raceApi' && state.race && canRefreshLayer(state.race)) { state.race = null; sendState('race'); }
     renderDirectorStatus();
     if (cfg.source === 'file' && !OFFLINE.fileName) setTimeout(function () { $('#xlsxIn').click(); }, 50);
     cfg.sheets.forEach(resetSheet);
@@ -1649,7 +1795,7 @@
       if (sheet.on !== inp.checked) resetSheet(sheet);
       sheet.on = inp.checked;
     });
-    if (clearChangedSheetTitle()) { sendState(); setupFlip(); }
+    if (clearChangedSheetTitle()) { sendState('center'); setupFlip(); }
     renderList(); renderEditor();
     var prevT = cfg.transport + '|' + cfg.fbUrl + '|' + cfg.room;
     cfg.transport = $('#sTransport').value;
@@ -1658,7 +1804,7 @@
     save(); modal.hidden = true;
     if (prevT !== cfg.transport + '|' + cfg.fbUrl + '|' + cfg.room) { setTimeout(function () { location.reload(); }, 300); return; }
     if (cfg.source === 'raceApi' && RACE.data) updateDirector(RACE.data, null);
-    else if (state.race) { state.race = null; sendState(); }
+    else if (state.race && canRefreshLayer(state.race)) { state.race = null; sendState('race'); }
     renderDirectorStatus();
     reloadAll();
   };
@@ -1678,6 +1824,17 @@
   $('#sExport').onclick = function () {
     var backup = Object.assign({}, store);
     delete backup.profileKey;
+    delete backup.profileSource;
+    delete backup.profileShared;
+    if (roomProfiles && roomProfiles.ready) {
+      backup.profile = { v: 2, one: null, duo: null, copies: [] };
+      profileEntries().forEach(function (entry) {
+        if (entry.id === 'pilot') backup.profile.one = entry.data;
+        else if (entry.id === 'duo') backup.profile.duo = entry.data;
+        else backup.profile.copies.push(entry);
+      });
+      backup.titleOrder = Object.assign({}, store.titleOrder, { profiles: roomProfiles.view().order || [] });
+    }
     var blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
     var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'drone-cg-settings.json'; a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
@@ -1719,17 +1876,26 @@
     // Состояние эфира берём с сервера (если пульт перезагрузили во время эфира)
     bus = new CG.Bus(function (st) {
       if (!st) return;
-      // принимаем только при первом подключении (пульт — источник истины)
+      if (bus.mode === 'firebase') {
+        var previousTake = state.center && state.center.take;
+        Object.keys(state).forEach(function (layer) {
+          if (!dirtyLayers[layer]) state[layer] = st[layer] ? Object.assign({}, st[layer]) : null;
+        });
+        if (previousTake !== (state.center && state.center.take)) setupFlip();
+        renderList(); renderOnAir();
+        return;
+      }
       if (!bus._gotInitial) {
         bus._gotInitial = true;
         state.center = st.center || null; state.bottom = st.bottom || null; state.corner = st.corner || null; state.race = st.race || null;
         var changed = clearChangedSheetTitle();
         if (state.center && state.center.type === 'start') changed = updateDefaultStart(state.center.data) || changed;
-        if (changed) sendState();
+        if (changed) sendState('center');
         refreshOnAir();
         renderList(); renderOnAir(); setupFlip();
       }
     }, syncStatus, useFirebase() ? { fb: CG.normFbUrl(cfg.fbUrl), room: CG.normRoom(cfg.room) } : null);
+    startRoomProfiles();
     // монитор PROGRAM подключаем тем же способом, что и vMix
     $('#pgmFrame').src = (useFirebase() ? graphicsUrl() + '&' : 'index.html?') + 'checker=1';
 
