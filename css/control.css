@@ -52,7 +52,11 @@ label input,label select{text-transform:none;letter-spacing:0;color:var(--ink);f
 .item.air{background:#3a0f16;border-color:var(--red)}
 .item.air .nm::before{content:'● ';color:var(--red)}
 .item .btn{padding:4px 10px;font-size:12px}
-.item.air .btn{background:#b72532;border-color:var(--red);color:#fff}
+.item.air [data-toggle]{background:#b72532;border-color:var(--red);color:#fff}
+.title-actions{display:flex;flex:none;gap:3px}
+.item .title-actions .btn{width:24px;height:24px;padding:0;line-height:1;color:var(--mute)}
+.item .title-actions .btn:hover,.item .title-actions .btn:focus-visible{color:var(--ink)}
+.item .title-actions [data-remove-title]:hover{border-color:var(--red);background:#3a0f16}
 
 /* --- monitors --- */
 .monitors{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
@@ -108,6 +112,7 @@ table.data th.hidcol,table.data td.hidcol{opacity:.35}
 .dlg h2{margin:0 0 14px;font-family:var(--cup-display);font-size:18px;font-weight:900}
 .dlg h3{margin:18px 0 4px;font-size:14px}
 .dlg label{margin-bottom:10px}
+#sHiddenList .row{justify-content:space-between}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .btn.file{display:inline-flex;flex-direction:row;color:var(--ink);font-size:14px;text-transform:none;letter-spacing:.02em}
 code{background:#221733;padding:1px 5px;border-radius:4px}
