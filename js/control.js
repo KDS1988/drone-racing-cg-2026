@@ -64,15 +64,25 @@
     if (!saved) store.config.sheets.push(clone(d));
     else if (migrateBook) saved.gid = d.gid;
   });
-  store.profile = store.profile || {};
-  store.profile.one = Object.assign(clone(DEFAULT_STORE.profile.one), store.profile.one || {});
-  store.profile.duo = Object.assign(clone(DEFAULT_STORE.profile.duo), store.profile.duo || {});
-  if (!store.profile.v) { store.profile.v = 2; store.profile.one.look = 'pro'; store.profile.duo.look = 'pro'; }
+  function prepareProfiles(profile) {
+    profile = profile || {};
+    profile.one = Object.assign(clone(DEFAULT_STORE.profile.one), profile.one || {});
+    profile.duo = Object.assign(clone(DEFAULT_STORE.profile.duo), profile.duo || {});
+    if (!profile.v) { profile.v = 2; profile.one.look = 'pro'; profile.duo.look = 'pro'; }
+    if (!Array.isArray(profile.copies)) profile.copies = [];
+    return profile;
+  }
+  store.profile = prepareProfiles(store.profile);
   if (!store.collapsed) store.collapsed = {};
   if (!store.logos || !Array.isArray(store.logos.items)) store.logos = { items: [], interval: 5, plate: 'white' };
   store.director = Object.assign({ enabled: true, changeSeconds: 5 }, store.director || {});
   var saveTimer = null;
-  function save() { clearTimeout(saveTimer); saveTimer = setTimeout(function () { try { localStorage.setItem(LS_KEY, JSON.stringify(store)); } catch (e) {} }, 250); }
+  function writeSettings(settings) {
+    var saved = Object.assign({}, settings);
+    if (saved.profileKey) delete saved.profile;
+    localStorage.setItem(LS_KEY, JSON.stringify(saved));
+  }
+  function save() { clearTimeout(saveTimer); saveTimer = setTimeout(function () { try { writeSettings(store); } catch (e) {} }, 250); }
   if (migrateBook || updatedStart || oldSheetsVersion !== CG.DEFAULT_CONFIG.sheetsVersion) save();
   var cfg = store.config;
   if (!cfg.titleRanges || Array.isArray(cfg.titleRanges) || typeof cfg.titleRanges !== 'object') cfg.titleRanges = {};
@@ -391,15 +401,26 @@
     }
     return column + (b.row + 1);
   }
+  function profileLabel(type, data) {
+    function pilotName(name) { return name && name.trim() !== 'Имя ФАМИЛИЯ' ? name.trim() : ''; }
+    if (type === 'pilot') return pilotName(data.name) || 'Профайл пилота';
+    return (data.team || '').trim() || [pilotName(data.name1), pilotName(data.name2)].filter(Boolean).join(' / ') || 'Профайл команды';
+  }
   function catalog() {
     var showEmpty = cfg.hideEmptyTitles === false;
     var items = [
       { id: 'start', type: 'start', layer: 'center', label: 'Стартовый титр', group: 'common' },
       { id: 'geo', type: 'geo', layer: 'bottom', label: 'Геотитр', group: 'common' },
-      { id: 'logos', type: 'logos', layer: 'corner', label: 'Карусель логотипов', group: 'common', count: (store.logos.items || []).length },
-      { id: 'pilot', type: 'pilot', layer: 'center', label: 'Профайл пилота', group: 'profiles' },
-      { id: 'duo', type: 'duo', layer: 'center', label: 'Профайл команды (2 пилота)', group: 'profiles' }
+      { id: 'logos', type: 'logos', layer: 'corner', label: 'Карусель логотипов', group: 'common', count: (store.logos.items || []).length }
     ];
+    var names = {};
+    [{ id: 'pilot', type: 'pilot', data: store.profile.one },
+      { id: 'duo', type: 'duo', data: store.profile.duo }].concat(store.profile.copies).forEach(function (profile) {
+      var label = profileLabel(profile.type, profile.data), key = profile.type + ':' + label;
+      names[key] = (names[key] || 0) + 1;
+      items.push({ id: profile.id, type: profile.type, layer: 'center', group: 'profiles', profile: profile.data,
+        label: label + (names[key] > 1 ? ' (' + names[key] + ')' : '') });
+    });
     store.lowers.forEach(function (l, i) {
       items.push({ id: 'lower:' + i, type: 'lower', layer: 'bottom', label: 'Подпись: ' + (l.name || '—'), group: 'lowers', idx: i });
     });
@@ -567,8 +588,7 @@
     if (!item) return null;
     if (item.type === 'start') return clone(store.start);
     if (item.type === 'geo') return clone(store.geo);
-    if (item.type === 'pilot') return clone(store.profile.one);
-    if (item.type === 'duo') return clone(store.profile.duo);
+    if (item.profile) return clone(item.profile);
     if (item.type === 'lower') return clone(store.lowers[item.idx] || {});
     if (item.type === 'logos') return { items: (store.logos.items || []).map(function (l) { return { src: l.src, scale: (l.scale || 100) / 100 }; }), interval: +store.logos.interval || 5, plate: store.logos.plate || 'white' };
     if (item.type === 'table') return tablePayload(item);
@@ -632,7 +652,8 @@
       }
       var item = itemById(cur.key); if (!item) return;
       var d = payloadFor(item); if (!d) return;
-      if (JSON.stringify(d) !== JSON.stringify(cur.data)) { cur.data = d; cur.label = itemLabel(item); changed = true; }
+      var label = itemLabel(item);
+      if (JSON.stringify(d) !== JSON.stringify(cur.data) || cur.label !== label) { cur.data = d; cur.label = label; changed = true; }
     });
     if (changed) sendState();
   }
@@ -736,6 +757,8 @@
       html += '<div class="grp' + (collapsed ? ' collapsed' : '') + '"><h4 data-grp="' + g.k + '"><i class="tw">' + (collapsed ? '▸' : '▾') + '</i>' +
         esc(g.t) + (hasAir ? ' <b class="airdot">●</b>' : '') + (g.sheet ? '<span class="st" data-k="' + g.k + '">…</span>' : '') + '</h4>';
       if (collapsed) { html += '</div>'; return; }
+      if (g.k === 'profiles') html += '<div class="row"><button class="btn sm" type="button" data-add-profile="pilot">+ Пилот</button>' +
+        '<button class="btn sm" type="button" data-add-profile="duo">+ Команда</button></div>';
       if (g.k === 'lowers' && !its.length) html += '<div class="hint">Добавьте подписи в редакторе</div>';
       if (g.k === 'race' && !its.length) html += '<div class="hint">Загрузка данных гонки…</div>';
       if (g.sheet && !its.length) {
@@ -757,6 +780,8 @@
   $('#list').addEventListener('click', function (e) {
     var gh = e.target.closest('[data-grp]');
     if (gh) { var k = gh.dataset.grp; store.collapsed[k] = !store.collapsed[k]; save(); renderList(); return; }
+    var add = e.target.closest('[data-add-profile]');
+    if (add) { addProfile(add.dataset.addProfile); return; }
     var tg = e.target.closest('[data-toggle]');
     if (tg) { e.stopPropagation(); toggle(tg.dataset.toggle); return; }
     var it = e.target.closest('.item'); if (!it) return;
@@ -805,7 +830,7 @@
         '<div class="hint">Пустая плашка скрывается. Текст редактируется «на лету», в том числе в эфире.</div>';
       bindFields(ed, store.start);
     } else if (item.type === 'pilot' || item.type === 'duo') {
-      renderProfileEditor(ed, item.type === 'duo');
+      renderProfileEditor(ed, item);
     } else if (item.type === 'geo') {
       ed.innerHTML = '<h3>Геотитр <small>650×100, внизу слева</small></h3><div class="fields">' +
         field('Город', 'city', store.geo.city) + field('Дата', 'date', store.geo.date) + '</div>';
@@ -818,6 +843,50 @@
   /* =================================================================== */
   /* Профайлы пилота / команды: тексты и ручная загрузка фото            */
   /* =================================================================== */
+  var profileDb, profileSaveTimer, profileWrite = Promise.resolve();
+  var profileLibraryId = newProfileId();
+  function newProfileId() { return 'profile-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); }
+  function profileStorage(action, key, value) {
+    if (!profileDb) profileDb = new Promise(function (resolve, reject) {
+      var request = indexedDB.open('drone-cg-profiles', 1);
+      request.onupgradeneeded = function () { request.result.createObjectStore('libraries'); };
+      request.onsuccess = function () { resolve(request.result); };
+      request.onerror = function () { reject(request.error); };
+      request.onblocked = function () { reject(new Error('Хранилище профайлов занято')); };
+    });
+    return profileDb.then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction('libraries', action === 'get' ? 'readonly' : 'readwrite');
+        var records = tx.objectStore('libraries');
+        var request = action === 'put' ? records.put(value, key) : records[action](key);
+        tx.oncomplete = function () { resolve(request.result); };
+        tx.onabort = function () { reject(tx.error); };
+      });
+    });
+  }
+  function saveProfiles() {
+    clearTimeout(profileSaveTimer);
+    profileSaveTimer = setTimeout(function () {
+      profileWrite = profileWrite.then(function () {
+        var key = store.profileKey || profileLibraryId;
+        return profileStorage('put', key, store.profile).then(function () {
+          if (store.profileKey) return;
+          store.profileKey = key;
+          try { writeSettings(store); } catch (e) { delete store.profileKey; throw e; }
+        }, function (e) {
+          // На старом браузере остаётся прежнее хранилище с его ограничением размера.
+          if (store.profileKey) throw e;
+          writeSettings(store);
+        });
+      }).catch(function () { toast('Профайлы не сохранились в браузере. Скачайте резервную копию в настройках.', true); });
+    }, 250);
+  }
+  function addProfile(type, source) {
+    var entry = { id: newProfileId(), type: type, data: clone(source || DEFAULT_STORE.profile[type === 'duo' ? 'duo' : 'one']) };
+    store.profile.copies.push(entry);
+    saveProfiles();
+    select(entry.id);
+  }
   var PHOTO_MAX = 1100;        // длинная сторона обычного фото (JPEG), px
   var PHOTO_MAX_CUT = 1300;    // длинная сторона фото без фона (WebP/PNG), px
   var PHOTO_MAX_CHARS = 1400000; // потолок размера одного фото (знаков data-URL)
@@ -877,8 +946,8 @@
       '<div class="pfsl"><span class="lbl">Вверх · вниз</span><input type="range" min="0" max="100" step="1" data-pfk="y" value="' + esc(o['y' + n] == null || o['y' + n] === '' ? 20 : o['y' + n]) + '"></div>' +
       '</div></div>';
   }
-  function renderProfileEditor(ed, duo) {
-    var o = duo ? store.profile.duo : store.profile.one;
+  function renderProfileEditor(ed, item) {
+    var duo = item.type === 'duo', o = item.profile;
     var lookSel = '<label>Стиль титра<select id="pfLook"><option value="pro"' + (o.look !== 'frame' && o.look !== 'cut' ? ' selected' : '') + '>Мотоспорт — фото без фона (рекомендуется)</option>' +
       '<option value="cut"' + (o.look === 'cut' ? ' selected' : '') + '>Вырез на цветной сцене</option>' +
       '<option value="frame"' + (o.look === 'frame' ? ' selected' : '') + '>Фото в рамке</option></select></label>';
@@ -886,7 +955,8 @@
       '<option value="off"' + (o.latinMode === 'off' ? ' selected' : '') + '>Скрыть</option></select></label>';
     var sizeSel = '<label>Размер титра<select id="pfSize"><option value="std"' + (o.size !== 'full' ? ' selected' : '') + '>Как стартовый — 1440×810 по центру</option>' +
       '<option value="full"' + (o.size === 'full' ? ' selected' : '') + '>На весь экран — 1920×1080</option></select></label>';
-    var html = '<h3>' + (duo ? 'Профайл команды · 2 пилота' : 'Профайл пилота') + ' <small>' + (o.size === 'full' ? '1920×1080 на весь экран' : '1440×810 по центру · как стартовый титр') + '</small></h3><div class="fields">' + lookSel + sizeSel +
+    var html = '<h3>' + (duo ? 'Профайл команды · 2 пилота' : 'Профайл пилота') + ' <small>' + (o.size === 'full' ? '1920×1080 на весь экран' : '1440×810 по центру · как стартовый титр') + '</small></h3>' +
+      '<div class="row"><button id="pfDuplicate" class="btn sm" type="button">Дублировать профайл</button></div><div class="fields">' + lookSel + sizeSel +
       field('Плашка (красная)', 'tag', o.tag, duo ? 'Команда' : 'Профайл пилота') +
       field('Название команды', 'team', o.team, 'Название команды') +
       (duo ? field('Пилот 1 — Имя ФАМИЛИЯ', 'name1', o.name1) + field('Пилот 1 — доп. строка (регион, позывной)', 'extra1', o.extra1) + field('Пилот 2 — Имя ФАМИЛИЯ', 'name2', o.name2) + field('Пилот 2 — доп. строка (регион, позывной)', 'extra2', o.extra2)
@@ -896,8 +966,9 @@
       '<div class="hint">В стиле «Мотоспорт» верхняя полоса собирается из двух строк нижней плашки (через //), красный тег и плашка команды — из тега и названия команды. Слово «Команда» в теге скрывается само, когда заполнено название команды (свой текст плашки остаётся). Фамилия, набранная ЗАГЛАВНЫМИ, выводится крупно (если заглавных нет — фамилией считается последнее слово). Лучше всего работают PNG с прозрачным фоном (человек по пояс, нижний край кадра ставится на кромку титра); прозрачность сохраняется. Фото сжимается автоматически и хранится в этом браузере вместе с настройками, попадает в резервную копию (.json). ' +
       'Масштаб и положение подгоняют кадр под рамку; изменения сразу видны в превью и в эфире.</div>';
     ed.innerHTML = html;
-    bindFields(ed, o);
-    var changed = function () { save(); refreshOnAir(); updatePreview(false); };
+    var changed = function () { saveProfiles(); renderList(); refreshOnAir(); updatePreview(false); };
+    bindFields(ed, o, changed);
+    $('#pfDuplicate', ed).onclick = function () { addProfile(item.type, o); };
     $('#pfSize', ed).onchange = function () { o.size = this.value; changed(); renderEditor(); };
     $('#pfLook', ed).onchange = function () { o.look = this.value; changed(); renderEditor(); };
     var lt = $('#pfLat', ed); if (lt) lt.onchange = function () { o.latinMode = this.value; changed(); };
@@ -908,8 +979,8 @@
         var f = this.files && this.files[0]; if (!f) return;
         photoFromFile(f).then(function (src) {
           o[pk] = src; o['z' + n] = 100; o['x' + n] = 50; o['y' + n] = 20;
-          try { localStorage.setItem(LS_KEY, JSON.stringify(store)); } catch (e) { toast('Фото показывается, но не сохранилось в браузере (мало места) — возьмите файл поменьше', true); }
-          refreshOnAir(); updatePreview(false); renderEditor();
+          changed();
+          if (store.selected === item.id) renderEditor();
         }).catch(function (e) { toast(e.message, true); });
       };
       var del = $('[data-pfdel]', box);
@@ -923,9 +994,13 @@
       });
     });
   }
-  function bindFields(ed, obj) {
+  function bindFields(ed, obj, changed) {
     $$('input[data-f]', ed).forEach(function (inp) {
-      inp.addEventListener('input', function () { obj[inp.dataset.f] = inp.value; onEdited(); if (obj === store.lowers[+inp.dataset.i]) renderListSoon(); });
+      inp.addEventListener('input', function () {
+        obj[inp.dataset.f] = inp.value;
+        if (changed) changed();
+        else { onEdited(); if (obj === store.lowers[+inp.dataset.i]) renderListSoon(); }
+      });
     });
   }
   var listSoon = null;
@@ -1487,7 +1562,9 @@
       .catch(function () { document.execCommand('copy'); toast('Ссылка скопирована'); });
   };
   $('#sExport').onclick = function () {
-    var blob = new Blob([JSON.stringify(store, null, 2)], { type: 'application/json' });
+    var backup = Object.assign({}, store);
+    delete backup.profileKey;
+    var blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
     var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'drone-cg-settings.json'; a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
   };
@@ -1495,12 +1572,25 @@
     var f = this.files[0]; if (!f) return;
     f.text().then(function (txt) {
       var o = JSON.parse(txt);
-      localStorage.setItem(LS_KEY, JSON.stringify(o)); location.reload();
+      delete o.profileKey;
+      clearTimeout(saveTimer); clearTimeout(profileSaveTimer);
+      return profileWrite.then(function () {
+        var oldKey = store.profileKey, nextKey = newProfileId();
+        return profileStorage('put', nextKey, prepareProfiles(o.profile)).then(function () {
+          o.profileKey = nextKey; writeSettings(o);
+        }, function () { writeSettings(o); }).then(function () {
+          if (oldKey) return profileStorage('delete', oldKey).catch(function () {});
+        });
+      }).then(function () { location.reload(); });
     }).catch(function (e) { toast('Не удалось прочитать файл: ' + e.message, true); });
   };
   $('#sReset').onclick = function () {
     if (!confirm('Сбросить все настройки пульта (тексты, правки, подписи)?')) return;
-    localStorage.removeItem(LS_KEY); location.reload();
+    clearTimeout(saveTimer); clearTimeout(profileSaveTimer);
+    profileWrite.then(function () {
+      localStorage.removeItem(LS_KEY);
+      if (store.profileKey) return profileStorage('delete', store.profileKey).catch(function () {});
+    }).then(function () { location.reload(); });
   };
 
   function toast(msg, err) {
@@ -1511,26 +1601,34 @@
   /* =================================================================== */
   /* Старт                                                               */
   /* =================================================================== */
-  // Состояние эфира берём с сервера (если пульт перезагрузили во время эфира)
-  bus = new CG.Bus(function (st) {
-    if (!st) return;
-    // принимаем только при первом подключении (пульт — источник истины)
-    if (!bus._gotInitial) {
-      bus._gotInitial = true;
-      state.center = st.center || null; state.bottom = st.bottom || null; state.corner = st.corner || null; state.race = st.race || null;
-      var changed = clearChangedSheetTitle();
-      if (state.center && state.center.type === 'start') changed = updateDefaultStart(state.center.data) || changed;
-      if (changed) sendState();
-      refreshOnAir();
-      renderList(); renderOnAir(); setupFlip();
-    }
-  }, syncStatus, useFirebase() ? { fb: CG.normFbUrl(cfg.fbUrl), room: CG.normRoom(cfg.room) } : null);
-  // монитор PROGRAM подключаем тем же способом, что и vMix
-  $('#pgmFrame').src = (useFirebase() ? graphicsUrl() + '&' : 'index.html?') + 'checker=1';
+  function startPanel() {
+    // Состояние эфира берём с сервера (если пульт перезагрузили во время эфира)
+    bus = new CG.Bus(function (st) {
+      if (!st) return;
+      // принимаем только при первом подключении (пульт — источник истины)
+      if (!bus._gotInitial) {
+        bus._gotInitial = true;
+        state.center = st.center || null; state.bottom = st.bottom || null; state.corner = st.corner || null; state.race = st.race || null;
+        var changed = clearChangedSheetTitle();
+        if (state.center && state.center.type === 'start') changed = updateDefaultStart(state.center.data) || changed;
+        if (changed) sendState();
+        refreshOnAir();
+        renderList(); renderOnAir(); setupFlip();
+      }
+    }, syncStatus, useFirebase() ? { fb: CG.normFbUrl(cfg.fbUrl), room: CG.normRoom(cfg.room) } : null);
+    // монитор PROGRAM подключаем тем же способом, что и vMix
+    $('#pgmFrame').src = (useFirebase() ? graphicsUrl() + '&' : 'index.html?') + 'checker=1';
 
-  renderList(); renderEditor(); renderOnAir(); renderDirectorStatus();
-  reloadAll();
-  setInterval(pollTick, 1000);
-  setInterval(renderStatus, 5000);
-  window.__cg = { store: store, DATA: DATA, state: state, tablePayload: tablePayload, itemById: itemById, take: take, out: out, select: select };
+    renderList(); renderEditor(); renderOnAir(); renderDirectorStatus();
+    reloadAll();
+    setInterval(pollTick, 1000);
+    setInterval(renderStatus, 5000);
+    window.__cg = { store: store, DATA: DATA, state: state, tablePayload: tablePayload, itemById: itemById, take: take, out: out, select: select };
+  }
+  if (store.profileKey) {
+    profileStorage('get', store.profileKey).then(function (profile) {
+      if (!profile) throw new Error('Профайлы не найдены');
+      store.profile = prepareProfiles(profile);
+    }).catch(function () { toast('Не удалось загрузить сохранённые профайлы.', true); }).then(startPanel);
+  } else startPanel();
 })();
