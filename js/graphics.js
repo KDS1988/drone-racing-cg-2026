@@ -598,6 +598,48 @@
     if (!sur.length) { sur = [w[w.length - 1]]; given = w.slice(0, -1); }
     return { given: given.join(' '), sur: sur.join(' ') };
   }
+  // транслитерация имени латиницей (упрощённая, как в загранпаспорте/ГОСТ 7.79 Б)
+  var TR = { 'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ё':'e','ж':'zh','з':'z','и':'i','й':'y','к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t','у':'u','ф':'f','х':'kh','ц':'ts','ч':'ch','ш':'sh','щ':'shch','ъ':'','ы':'y','ь':'','э':'e','ю':'yu','я':'ya' };
+  function translit(t) {
+    return String(t || '').replace(/[А-Яа-яЁё]/g, function (c) { var r = TR[c.toLowerCase()]; return r == null ? c : r; }).toUpperCase();
+  }
+  // две и более строки подгоняются под ОДИН размер шрифта (по самой широкой)
+  function fitGroup(els, minRatio) {
+    els = els.filter(Boolean); if (!els.length) return;
+    els.forEach(function (e) { e.style.fontSize = ''; });
+    var bases = els.map(function (e) { return parseFloat(getComputedStyle(e).fontSize); }), k = 1;
+    els.forEach(function (e) { if (e.clientWidth && e.scrollWidth > e.clientWidth + 1) k = Math.min(k, e.clientWidth / e.scrollWidth); });
+    k = Math.max(minRatio || 0.5, k);
+    els.forEach(function (e, i) { e.style.fontSize = (bases[i] * k).toFixed(1) + 'px'; });
+  }
+  // многострочный текст: уменьшаем шрифт, пока не уложится в maxLines строк
+  function fitLines(el, maxLines, minRatio) {
+    if (!el) return;
+    el.style.fontSize = '';
+    var base = parseFloat(getComputedStyle(el).fontSize), fs = base, min = base * (minRatio || 0.5), guard = 90;
+    function over() {
+      var lh = parseFloat(getComputedStyle(el).lineHeight) || fs * 1.05;
+      return el.clientWidth && (el.scrollHeight > lh * maxLines + 2 || el.scrollWidth > el.clientWidth + 1);
+    }
+    while (over() && fs > min && guard--) { fs -= 2; el.style.fontSize = fs + 'px'; }
+  }
+  function tagHTML(t) {   // «Пилот // Pilot» — вторая часть приглушена
+    var i = t.indexOf('//');
+    if (i < 0) return esc0(t);
+    return esc0(t.slice(0, i).trim()) + ' <span class="dim">// ' + esc0(t.slice(i + 2).trim()) + '</span>';
+  }
+  function esc0(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  var TRACE_A = '<svg class="pf-trace" viewBox="0 0 340 64" fill="none"><path d="M0 44H120L184 10H326"/><circle cx="334" cy="10" r="5"/></svg>';
+  var TRACE_B = '<svg class="pf-trace pf-trace2" viewBox="0 0 340 64" fill="none"><path d="M0 22H110L170 54H326"/><circle cx="334" cy="54" r="5"/></svg>';
+  var HUD_TICKS = (function () { var d = ''; for (var i = 0; i < 26; i++) d += 'M16 ' + (520 + i * 7) + 'h' + (i % 5 === 0 ? 14 : 7); return d; })();
+  var PF_HUD = '<svg class="pf-hud pro" viewBox="0 0 1440 810" fill="none" stroke="rgba(255,255,255,.3)" stroke-width="1.5">' +
+    '<path d="M0 392H46M23 369V415"/><path d="M52 300V486" stroke-opacity=".35"/>' +
+    '<circle cx="1396" cy="66" r="11"/><path d="M1396 58V74M1388 66H1404"/><path d="M1396 96V250M1390 238L1396 250L1402 238"/><path d="M1300 66H1380" stroke-opacity=".35"/>' +
+    '<circle cx="30" cy="772" r="11"/><path d="M30 764V780M22 772H38"/>' +
+    '<path d="M64 744V604M58 616L64 604L70 616"/><path d="M64 744H190M178 738L190 744L178 750"/>' +
+    '<path d="' + HUD_TICKS + '" stroke-opacity=".4"/></svg>';
+  var PF_TOP = '<div class="pf-top pro"><img src="assets/cup/mark.svg" alt=""><span class="pf-toptxt"></span></div>';
+  var PF_BANDS = '<i class="pf-band b1 pro"></i><i class="pf-band b2 pro"></i><i class="pf-band b3 pro"></i>';
   function setPhoto(slot, src, z, x, y) {
     var box = slot.querySelector('.pf-ph'), img = box.querySelector('img');
     box.classList.toggle('empty', !src);
@@ -614,7 +656,15 @@
   function ProfileGfx(parent, item, duo) {
     this.duo = !!duo;
     this.root = h('div', 'start pf ' + (duo ? 'pf-duo' : 'pf-one'));
-    this.root.innerHTML = '<div class="frame"><div class="kv"></div><div class="pf-logo">' + (duo ? '<img src="assets/cup/mark.svg" alt="">' : CUP_LOGO) + '</div>' + (duo ?
+    var pro = duo ?
+      '<div class="pf-pinfo pro"><div class="pf-trow"><div class="pf-ptag"></div>' + TRACE_A + '</div><div class="pf-pteam"></div>' +
+        '<div class="pf-prow r1"><i class="pf-pbar"></i><div class="pf-pcol"><div class="pf-pgiven"></div><div class="pf-psur"></div><div class="pf-pextra pf-extra"></div></div></div>' +
+        '<div class="pf-prow r2"><i class="pf-pbar"></i><div class="pf-pcol"><div class="pf-pgiven"></div><div class="pf-psur"></div><div class="pf-pextra pf-extra"></div></div></div></div>' :
+      '<div class="pf-pinfo pro"><div class="pf-trow"><div class="pf-ptag"></div>' + TRACE_A + '</div>' +
+        '<div class="pf-pname"><div class="pf-pgiven"></div><div class="pf-psur"></div></div><div class="pf-platin"></div>' +
+        '<div class="pf-crow"><div class="pf-chip"></div>' + TRACE_B + '</div><div class="pf-pextra pf-extra"></div></div>';
+    this.root.innerHTML = '<div class="frame"><div class="kv"></div>' + PF_BANDS + PF_HUD + '<i class="pf-carbon pro"></i>' +
+      '<div class="pf-logo">' + (duo ? '<img src="assets/cup/mark.svg" alt="">' : CUP_LOGO) + '</div>' + (duo ?
       '<div class="pf-head"><div class="pf-team"></div></div>' +
       '<i class="pf-stage st1"></i><i class="pf-stage st2"></i>' +
       '<div class="pf-slot s1">' + PF_SLOT + '</div><div class="pf-slot s2">' + PF_SLOT + '</div><i class="pf-mid"></i>' +
@@ -623,7 +673,7 @@
       '<div class="pf-ghostname"></div><i class="pf-stage st1"></i>' +
       '<div class="pf-slot s1">' + PF_SLOT + '</div><i class="pf-bar"></i>' +
       '<div class="pf-info"><div class="pf-team"></div><i class="pf-rule"></i><div class="pf-given"></div><div class="pf-sur"></div><div class="pf-extra"></div></div>') +
-      PF_PLATE + '</div><div class="edge"></div>';
+      pro + PF_TOP + PF_PLATE + '</div><div class="edge"></div>';
     parent.appendChild(this.root);
     this.set(item.data);
   }
@@ -638,7 +688,9 @@
     q('.l1').textContent = d.plate1 || '';
     q('.l2').textContent = d.plate2 || '';
     root.classList.toggle('pf-full', d.size === 'full');
-    root.classList.toggle('pf-cut', d.look !== 'frame');   // по умолчанию — «вырез» (фото без фона)
+    var look = d.look === 'frame' ? 'frame' : (d.look === 'cut' ? 'cut' : 'pro');   // по умолчанию — «Мотоспорт»
+    root.classList.toggle('pf-pro', look === 'pro');
+    root.classList.toggle('pf-cut', look === 'cut');
     var team = q('.pf-team');
     team.textContent = d.team || '';
     team.style.display = d.team ? '' : 'none';
@@ -661,14 +713,64 @@
       var ex1 = q('.pf-extra'); ex1.textContent = d.extra || ''; ex1.style.display = d.extra ? '' : 'none';
       fits.push([q('.pf-given'), 0.6], [q('.pf-sur'), 0.45], [q('.pf-ghostname'), 0.35], [ex1, 0.6]);
     }
+    // ---- стиль «Мотоспорт» ----
+    var pq = function (sel) { return root.querySelector(sel); };
+    pq('.pf-toptxt').textContent = [d.plate1, d.plate2].filter(Boolean).join('  //  ');
+    var ptag = pq('.pf-ptag');
+    ptag.innerHTML = tagText ? tagHTML(tagText) : '';
+    pq('.pf-trow').style.display = tagText ? '' : 'none';
+    var groups = [], lines = [], fl = [];
+    if (this.duo) {
+      var pt = pq('.pf-pteam'); pt.textContent = d.team || ''; pt.style.display = d.team ? '' : 'none';
+      fl.push([pt, 2, 0.4]);
+      [1, 2].forEach(function (n) {
+        var row = pq('.r' + n), nm = splitName(d['name' + n]);
+        row.querySelector('.pf-pgiven').textContent = nm.given; row.querySelector('.pf-psur').textContent = nm.sur;
+        var pe = row.querySelector('.pf-pextra'); pe.textContent = d['extra' + n] || ''; pe.style.display = d['extra' + n] ? '' : 'none';
+        groups.push([[row.querySelector('.pf-pgiven'), row.querySelector('.pf-psur')], 0.55]);
+        lines.push([pe, 0.6]);
+      });
+    } else {
+      var pn = splitName(d.name);
+      pq('.pf-pgiven').textContent = pn.given; pq('.pf-psur').textContent = pn.sur;
+      var lat = pq('.pf-platin'), latText = d.latinMode === 'off' ? '' : ((d.latin || '').trim().toUpperCase() || translit(d.name));
+      lat.textContent = latText; lat.style.display = latText ? '' : 'none';
+      var chip = pq('.pf-chip'); chip.textContent = d.team || ''; pq('.pf-crow').style.display = d.team ? '' : 'none';
+      var pe1 = pq('.pf-pextra'); pe1.textContent = d.extra || ''; pe1.style.display = d.extra ? '' : 'none';
+      groups.push([[pq('.pf-pgiven'), pq('.pf-psur')], 0.45]);
+      lines.push([lat, 0.5], [chip, 0.5], [pe1, 0.6]);
+    }
     this.data = d;
-    fontsReady.then(function () { fits.forEach(function (f) { fit(f[0], f[1]); }); });
+    fontsReady.then(function () {
+      fits.forEach(function (f) { fit(f[0], f[1]); });
+      groups.forEach(function (g) { fitGroup(g[0], g[1]); });
+      lines.forEach(function (f) { fit(f[0], f[1]); });
+      fl.forEach(function (f) { fitLines(f[0], f[1], f[2]); });
+    });
   };
   ProfileGfx.prototype.update = function (d) { this.set(d); return Promise.resolve(); };
   ProfileGfx.prototype.in = function () {
     var root = this.root, all = function (s) { return Array.prototype.slice.call(root.querySelectorAll(s)); };
     var p = StartGfx.prototype.in.call(this);
     var cut = root.classList.contains('pf-cut');
+    if (root.classList.contains('pf-pro')) {
+      all('.pf-band').forEach(function (el, i) {
+        anim(el, [{ opacity: 0, transform: 'skewX(-24deg) translateX(260px)' }, { opacity: 1, transform: 'skewX(-24deg)' }], { duration: 850, delay: 300 + i * 120 });
+      });
+      all('.pf-top').forEach(function (el) {
+        anim(el, [{ opacity: 0, transform: 'translateX(-110%)' }, { opacity: 1, transform: 'none' }], { duration: 600, delay: 450 });
+      });
+      all('.pf-hud,.pf-carbon').forEach(function (el, i) {
+        anim(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 700, delay: 700 + i * 150 });
+      });
+      all('.pf-slot').forEach(function (el, i) {
+        anim(el, [{ opacity: 0, transform: 'translateX(130px)' }, { opacity: 1, transform: 'none' }], { duration: 700, delay: 560 + i * 160 });
+      });
+      all('.pf-pinfo > *').forEach(function (el, i) {
+        anim(el, [{ opacity: 0, transform: 'translateX(-70px)' }, { opacity: 1, transform: 'none' }], { duration: 560, delay: 650 + i * 110 });
+      });
+      return p;
+    }
     all('.pf-stage').forEach(function (el, i) {
       anim(el, [{ opacity: 0, transform: 'skewX(var(--skew)) translateX(-140px)' }, { opacity: 1, transform: 'skewX(var(--skew))' }], { duration: 650, delay: 380 + i * 120 });
     });

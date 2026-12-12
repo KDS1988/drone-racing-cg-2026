@@ -287,3 +287,65 @@ body.checker{background:#0b0f18 repeating-conic-gradient(#121826 0 25%,#0b0f18 0
 .pf-cut.pf-duo .c1{left:100px}
 .pf-cut.pf-duo .c2{left:780px}
 .pf-cut.pf-duo .pf-extra{margin-top:6px;font-size:14px}
+
+/* ------------------------------------------------------------------ */
+/* Профайлы — стиль «МОТОСПОРТ» (по умолчанию). Композиция:            */
+/* верхняя полоса, контурный тег, имя на две строки + транслит,        */
+/* красная плашка команды, цепочки-линии, HUD-метки, диагональные      */
+/* полосы, пилот-вырез на всю высоту. Цвета/шрифты — брендбук Кубка.   */
+/* ------------------------------------------------------------------ */
+.pf:not(.pf-pro) .pro{display:none}
+.pf-pro .pf-logo,.pf-pro .pf-info,.pf-pro .pf-head,.pf-pro .pf-cap,.pf-pro .pf-mid,.pf-pro .pf-bar,.pf-pro .pf-ghostname,.pf-pro .pf-stage,.pf-pro .plate,.pf-pro .sweep{display:none}
+.pf-pro .kv{inset:0}
+.pf-pro .kv::before,.pf-pro .kv::after{opacity:.4}
+.pf-pro .pf-band{position:absolute;top:-30px;height:870px;transform:skewX(-24deg);pointer-events:none}
+.pf-pro .b1{left:800px;width:200px;background:linear-gradient(180deg,rgba(var(--cup-red-rgb),.06),rgba(var(--cup-red-rgb),.42) 55%,rgba(var(--cup-red-rgb),.1))}
+.pf-pro .b2{left:1030px;width:16px;background:var(--red);box-shadow:0 0 22px rgba(var(--cup-red-rgb),.9)}
+.pf-pro .b3{left:1076px;width:8px;background:var(--blue);box-shadow:0 0 18px rgba(var(--cup-blue-rgb),.9);opacity:.85}
+.pf-pro .pf-hud{position:absolute;left:0;top:0;width:1440px;height:810px;pointer-events:none}
+.pf-pro .pf-carbon{position:absolute;right:0;bottom:0;width:830px;height:56px;clip-path:polygon(7% 0,100% 0,100% 100%,0 100%);
+  background:repeating-linear-gradient(135deg,rgba(255,255,255,.07) 0 2px,transparent 2px 7px),linear-gradient(90deg,rgba(var(--cup-night-rgb),.95),#2a1432);
+  box-shadow:inset 0 3px 0 var(--red)}
+.pf-pro .pf-top{position:absolute;left:0;top:0;height:46px;display:flex;align-items:center;gap:14px;padding:0 66px 0 22px;z-index:3;
+  background:linear-gradient(90deg,rgba(var(--cup-night-rgb),.97),rgba(var(--cup-night-rgb),.82));clip-path:polygon(0 0,100% 0,calc(100% - 30px) 100%,0 100%)}
+.pf-pro .pf-top img{height:22px;width:auto;display:block}
+.pf-pro .pf-toptxt{font-family:var(--font-head);font-weight:900;font-size:14px;letter-spacing:.07em;text-transform:uppercase;white-space:nowrap;color:#fff}
+.pf-pro .pf-pinfo{position:absolute;left:64px;top:158px;width:800px;z-index:2}
+.pf-pro .pf-trow,.pf-pro .pf-crow{display:flex;align-items:center}
+.pf-pro .pf-trow{margin-bottom:38px}
+.pf-pro .pf-crow{margin-top:36px}
+.pf-pro .pf-ptag{position:relative;flex:none;padding:11px 28px;font-family:var(--font-head);font-weight:900;font-size:24px;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;color:#fff;z-index:0}
+.pf-pro .pf-ptag::before{content:'';position:absolute;inset:0;z-index:-1;transform:skewX(var(--skew));border:3px solid var(--red);
+  background:rgba(var(--cup-red-rgb),.14);box-shadow:0 0 22px rgba(var(--cup-red-rgb),.6),inset 0 0 14px rgba(var(--cup-red-rgb),.3)}
+.pf-pro .pf-ptag .dim{color:var(--ink-soft)}
+.pf-pro .pf-trace{flex:none;width:300px;height:56px;margin-left:12px;overflow:visible}
+.pf-pro .pf-trace path{stroke:rgba(255,255,255,.34);stroke-width:1.5}
+.pf-pro .pf-trace circle{fill:var(--red);filter:drop-shadow(0 0 6px rgba(var(--cup-red-rgb),.9))}
+.pf-pro .pf-pgiven,.pf-pro .pf-psur{font-family:var(--font-head);font-weight:900;font-size:108px;line-height:.98;text-transform:uppercase;white-space:nowrap;color:#fff;
+  transform:skewX(-8deg);transform-origin:left center;text-shadow:-5px 4px 0 var(--title-shadow)}
+.pf-pro .pf-platin{margin-top:18px;font-family:var(--font-head);font-weight:900;font-size:30px;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;color:rgba(255,255,255,.52)}
+.pf-pro .pf-chip{position:relative;flex:none;max-width:600px;padding:15px 36px;font-family:var(--font-head);font-weight:900;font-size:28px;letter-spacing:.03em;text-transform:uppercase;white-space:nowrap;color:#fff;z-index:0}
+.pf-pro .pf-chip::before{content:'';position:absolute;inset:0;z-index:-1;transform:skewX(var(--skew));background:linear-gradient(90deg,var(--red),#c01f2c);box-shadow:0 0 26px rgba(var(--cup-red-rgb),.65)}
+.pf-pro .pf-trace2{margin-left:10px}
+.pf-pro .pf-pextra{margin-top:24px;font-size:17px}
+/* пилот-вырез на всю высоту */
+.pf-pro .pf-card{background:none;clip-path:none}
+.pf-pro .pf-ph{inset:0;clip-path:none;background:none}
+.pf-pro .pf-slot{filter:drop-shadow(-10px 0 30px rgba(var(--cup-red-rgb),.35)) drop-shadow(0 16px 28px rgba(0,0,0,.55))}
+.pf-pro .pf-ghost svg{opacity:.28}
+.pf-pro.pf-one .s1{left:790px;top:0;width:650px;height:810px}
+/* команда: два пилота */
+.pf-pro.pf-duo .s1{left:600px;top:44px;width:560px;height:766px}
+.pf-pro.pf-duo .s2{left:920px;top:0;width:560px;height:810px}
+.pf-pro.pf-duo .pf-pinfo{width:610px;top:170px}
+.pf-pro.pf-duo .pf-trow{margin-bottom:30px}
+.pf-pro.pf-duo .pf-trace{width:200px}
+.pf-pro.pf-duo .pf-pteam{font-family:var(--font-head);font-weight:900;font-size:84px;line-height:1;text-transform:uppercase;color:#fff;
+  transform:skewX(-8deg);transform-origin:left center;text-shadow:-5px 4px 0 var(--title-shadow);margin-bottom:54px}
+.pf-pro.pf-duo .pf-prow{position:relative;display:flex;align-items:stretch;gap:22px;margin-top:34px}
+.pf-pro.pf-duo .pf-pbar{flex:none;width:9px;background:var(--red);transform:skewX(var(--skew));box-shadow:0 0 14px rgba(var(--cup-red-rgb),.8)}
+.pf-pro.pf-duo .r2 .pf-pbar{background:var(--blue);box-shadow:0 0 14px rgba(var(--cup-blue-rgb),.8)}
+.pf-pro.pf-duo .pf-pcol{min-width:0;flex:1}
+.pf-pro.pf-duo .pf-pgiven{font-size:30px;line-height:1.15;text-shadow:none;color:#f3edfa}
+.pf-pro.pf-duo .pf-psur{font-size:62px;line-height:1.05;text-shadow:-3px 3px 0 var(--title-shadow)}
+.pf-pro.pf-duo .pf-pextra{margin-top:10px;font-size:15px}
